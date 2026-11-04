@@ -379,19 +379,19 @@ window.FlightPath.SCENARIOS = {
       "blurb": "LAN1 on VyOS-1; LAN4 and LAN3 on VyOS-2, all /24s in 192.168.28.0/22, a /30 WAN.",
       "fixed": {"WAN":"180.111.249.168/30","LAN1":"192.168.28.0/24","LAN2":"192.168.29.0/24","LAN4":"192.168.31.0/24","LAN3":"192.168.30.0/24"},
       "lans": [
-        {"id":"WAN","kind":"wan","color":"red","box":[370,90,430,145],"info":[430,155]},
-        {"id":"LAN1","kind":"lan","color":"purple","box":[30,205,350,150],"info":[45,327],"sizes":[24,25,26],"nameLeft":true},
-        {"id":"LAN2","kind":"transit","color":"yellow","box":[370,305,430,150],"info":[430,375],"sizes":[26,27,28,29,30],"title":"Interconnect LAN"},
-        {"id":"LAN4","kind":"lan","color":"orange","box":[30,425,350,162],"info":[45,557],"sizes":[24,25,26],"nameLeft":true},
-        {"id":"LAN3","kind":"lan","color":"green","box":[430,462,370,155],"info":[450,580],"sizes":[24,25,26]}
+        {"id":"WAN","kind":"wan","color":"red","box":[390,65,430,195],"info":[810,135],"infoAlign":"right"},
+        {"id":"LAN1","kind":"lan","color":"purple","box":[30,215,350,150],"info":[45,337],"sizes":[24,25,26],"nameLeft":true},
+        {"id":"LAN2","kind":"transit","color":"yellow","box":[390,290,430,185],"info":[810,370],"sizes":[26,27,28,29,30],"title":"Interconnect LAN","infoAlign":"right"},
+        {"id":"LAN4","kind":"lan","color":"orange","box":[35,485,350,162],"info":[50,617],"sizes":[24,25,26],"nameLeft":true},
+        {"id":"LAN3","kind":"lan","color":"green","box":[415,490,370,155],"info":[435,608],"sizes":[24,25,26]}
       ],
       "devices": [
         {"id":"NET","type":"cloud","name":"Internet","x":400,"y":48,"ifaces":[{"name":"isp","lan":"WAN","role":"isp"}]},
-        {"id":"R1","type":"router","name":"VyOS-1","x":400,"y":270,"ifaces":[{"name":"eth0","lan":"WAN","role":"wan"},{"name":"eth6","lan":"LAN1","role":"gw"},{"name":"eth1","lan":"LAN2","role":"gw"}]},
-        {"id":"R2","type":"router","name":"VyOS-2","x":400,"y":490,"ifaces":[{"name":"eth0","lan":"LAN2","role":"peer"},{"name":"eth5","lan":"LAN4","role":"gw"},{"name":"eth7","lan":"LAN3","role":"gw"}]},
-        {"id":"PC1","type":"client","name":"PC1","x":150,"y":260,"color":"purple","ifaces":[{"name":"eth0","lan":"LAN1","role":"dhcp"}]},
-        {"id":"PC4","type":"client","name":"PC4","x":150,"y":488,"color":"orange","ifaces":[{"name":"eth0","lan":"LAN4","role":"dhcp"}]},
-        {"id":"PC3","type":"client","name":"PC3","x":650,"y":492,"color":"green","ifaces":[{"name":"eth0","lan":"LAN3","role":"dhcp"}]}
+        {"id":"R1","type":"router","name":"VyOS-1","x":400,"y":270,"namePos":"center","ifaces":[{"name":"eth0","lan":"WAN","role":"wan"},{"name":"eth6","lan":"LAN1","role":"gw"},{"name":"eth1","lan":"LAN2","role":"gw"}]},
+        {"id":"R2","type":"router","name":"VyOS-2","x":400,"y":490,"namePos":"center","ifaces":[{"name":"eth0","lan":"LAN2","role":"peer"},{"name":"eth5","lan":"LAN4","role":"gw","labelAt":[-43,10,"end"]},{"name":"eth7","lan":"LAN3","role":"gw","labelAt":[43,14,"start"]}]},
+        {"id":"PC1","type":"client","name":"PC1","x":150,"y":270,"color":"purple","ifaces":[{"name":"eth0","lan":"LAN1","role":"dhcp"}]},
+        {"id":"PC4","type":"client","name":"PC4","x":155,"y":548,"color":"orange","ifaces":[{"name":"eth0","lan":"LAN4","role":"dhcp"}]},
+        {"id":"PC3","type":"client","name":"PC3","x":635,"y":520,"color":"green","ifaces":[{"name":"eth0","lan":"LAN3","role":"dhcp"}]}
       ]
     },
     {
@@ -402,21 +402,21 @@ window.FlightPath.SCENARIOS = {
       "blurb": "LAN1 and LAN5 on VyOS-1; LAN4 and LAN3 on VyOS-2, in 172.4.64.0/18, a /30 WAN.",
       "fixed": {"WAN":"157.152.45.92/30","LAN1":"172.4.121.0/24","LAN5":"172.4.125.0/24","LAN2":"172.4.122.0/24","LAN4":"172.4.67.0/24","LAN3":"172.4.66.0/24"},
       "lans": [
-        {"id":"WAN","kind":"wan","color":"red","box":[370,90,430,145],"info":[430,155]},
-        {"id":"LAN1","kind":"lan","color":"purple","box":[30,225,350,150],"info":[45,352],"sizes":[24,25,26],"nameLeft":true},
-        {"id":"LAN5","kind":"lan","color":"blue","box":[430,245,370,148],"info":[450,362],"sizes":[24,25,26]},
-        {"id":"LAN2","kind":"transit","color":"yellow","box":[370,400,430,150],"info":[430,470],"sizes":[26,27,28,29,30],"title":"Interconnect LAN"},
-        {"id":"LAN4","kind":"lan","color":"orange","box":[30,520,350,162],"info":[45,652],"sizes":[24,25,26],"nameLeft":true},
-        {"id":"LAN3","kind":"lan","color":"green","box":[430,557,370,155],"info":[450,677],"sizes":[24,25,26]}
+        {"id":"WAN","kind":"wan","color":"red","box":[390,70,435,200],"info":[810,155],"infoAlign":"right"},
+        {"id":"LAN1","kind":"lan","color":"purple","box":[30,270,350,150],"info":[45,397],"sizes":[24,25,26],"nameLeft":true},
+        {"id":"LAN5","kind":"lan","color":"blue","box":[420,280,375,115],"info":[780,367],"sizes":[24,25,26],"infoAlign":"right"},
+        {"id":"LAN2","kind":"transit","color":"yellow","box":[390,400,430,170],"info":[810,480],"sizes":[26,27,28,29,30],"title":"Interconnect LAN","infoAlign":"right"},
+        {"id":"LAN4","kind":"lan","color":"orange","box":[30,585,350,162],"info":[45,717],"sizes":[24,25,26],"nameLeft":true},
+        {"id":"LAN3","kind":"lan","color":"green","box":[415,585,370,155],"info":[435,705],"sizes":[24,25,26]}
       ],
       "devices": [
         {"id":"NET","type":"cloud","name":"Internet","x":400,"y":48,"ifaces":[{"name":"isp","lan":"WAN","role":"isp"}]},
-        {"id":"R1","type":"router","name":"VyOS-1","x":400,"y":290,"ifaces":[{"name":"eth0","lan":"WAN","role":"wan","labelDy":80},{"name":"eth6","lan":"LAN1","role":"gw"},{"name":"eth4","lan":"LAN5","role":"gw"},{"name":"eth1","lan":"LAN2","role":"gw","labelDy":118}]},
-        {"id":"R2","type":"router","name":"VyOS-2","x":400,"y":585,"ifaces":[{"name":"eth0","lan":"LAN2","role":"peer"},{"name":"eth5","lan":"LAN4","role":"gw"},{"name":"eth7","lan":"LAN3","role":"gw"}]},
-        {"id":"PC1","type":"client","name":"PC1","x":150,"y":275,"color":"purple","ifaces":[{"name":"eth0","lan":"LAN1","role":"dhcp"}]},
-        {"id":"PC5","type":"client","name":"PC5","x":650,"y":285,"color":"blue","ifaces":[{"name":"eth0","lan":"LAN5","role":"dhcp"}]},
-        {"id":"PC4","type":"client","name":"PC4","x":150,"y":583,"color":"orange","ifaces":[{"name":"eth0","lan":"LAN4","role":"dhcp"}]},
-        {"id":"PC3","type":"client","name":"PC3","x":650,"y":587,"color":"green","ifaces":[{"name":"eth0","lan":"LAN3","role":"dhcp"}]}
+        {"id":"R1","type":"router","name":"VyOS-1","x":400,"y":290,"namePos":"center","ifaces":[{"name":"eth0","lan":"WAN","role":"wan","labelDy":80},{"name":"eth6","lan":"LAN1","role":"gw","labelAt":[-45,1,"end"]},{"name":"eth4","lan":"LAN5","role":"gw","labelAt":[42,5,"start"]},{"name":"eth1","lan":"LAN2","role":"gw","labelAt":[8,132,"start"]}]},
+        {"id":"R2","type":"router","name":"VyOS-2","x":400,"y":585,"namePos":"center","ifaces":[{"name":"eth0","lan":"LAN2","role":"peer"},{"name":"eth5","lan":"LAN4","role":"gw","labelAt":[-46,15,"end"]},{"name":"eth7","lan":"LAN3","role":"gw","labelAt":[43,18,"start"]}]},
+        {"id":"PC1","type":"client","name":"PC1","x":150,"y":320,"color":"purple","ifaces":[{"name":"eth0","lan":"LAN1","role":"dhcp"}]},
+        {"id":"PC5","type":"client","name":"PC5","x":660,"y":320,"color":"blue","ifaces":[{"name":"eth0","lan":"LAN5","role":"dhcp"}]},
+        {"id":"PC4","type":"client","name":"PC4","x":150,"y":648,"color":"orange","ifaces":[{"name":"eth0","lan":"LAN4","role":"dhcp"}]},
+        {"id":"PC3","type":"client","name":"PC3","x":635,"y":635,"color":"green","ifaces":[{"name":"eth0","lan":"LAN3","role":"dhcp"}]}
       ]
     },
     {
@@ -427,22 +427,22 @@ window.FlightPath.SCENARIOS = {
       "blurb": "Three routers: VyOS-3 below VyOS-2, six networks in 10.76.0.0/21, a /30 WAN (the L4 drawing).",
       "fixed": {"WAN":"145.50.150.172/30","LAN1":"10.76.1.0/24","LAN2":"10.76.2.0/24","LAN4":"10.76.4.0/24","LAN3":"10.76.5.0/24","LAN5":"10.76.6.0/24","LAN6":"10.76.7.0/24"},
       "lans": [
-        {"id":"WAN","kind":"wan","color":"red","box":[370,90,430,145],"info":[430,155]},
-        {"id":"LAN1","kind":"lan","color":"purple","box":[30,205,350,150],"info":[45,327],"sizes":[24,25,26],"nameLeft":true},
-        {"id":"LAN2","kind":"transit","color":"yellow","box":[370,305,430,150],"info":[430,375],"sizes":[26,27,28,29,30],"title":"Interconnect LAN"},
+        {"id":"WAN","kind":"wan","color":"red","box":[390,70,430,185],"info":[805,155],"infoAlign":"right"},
+        {"id":"LAN1","kind":"lan","color":"purple","box":[25,255,350,150],"info":[40,377],"sizes":[24,25,26],"nameLeft":true},
+        {"id":"LAN2","kind":"transit","color":"yellow","box":[390,285,430,165],"info":[810,355],"sizes":[26,27,28,29,30],"title":"Interconnect LAN","infoAlign":"right"},
         {"id":"LAN4","kind":"lan","color":"orange","box":[30,425,350,162],"info":[45,557],"sizes":[24,25,26],"nameLeft":true},
-        {"id":"LAN3","kind":"lan","color":"green","box":[430,462,370,125],"info":[450,562],"sizes":[24,25,26]},
-        {"id":"LAN5","kind":"transit","color":"blue","box":[370,595,430,140],"info":[430,660],"sizes":[26,27,28,29,30],"title":"Interconnect LAN"},
+        {"id":"LAN3","kind":"lan","color":"green","box":[415,470,380,140],"info":[625,580],"sizes":[24,25,26],"infoAlign":"right"},
+        {"id":"LAN5","kind":"transit","color":"blue","box":[390,620,435,110],"info":[815,685],"sizes":[26,27,28,29,30],"title":"Interconnect LAN","infoAlign":"right"},
         {"id":"LAN6","kind":"lan","color":"gray","box":[30,715,350,150],"info":[45,837],"sizes":[24,25,26],"nameLeft":true}
       ],
       "devices": [
         {"id":"NET","type":"cloud","name":"Internet","x":400,"y":48,"ifaces":[{"name":"isp","lan":"WAN","role":"isp"}]},
-        {"id":"R1","type":"router","name":"VyOS-1","x":400,"y":270,"ifaces":[{"name":"eth0","lan":"WAN","role":"wan"},{"name":"eth6","lan":"LAN1","role":"gw"},{"name":"eth1","lan":"LAN2","role":"gw"}]},
-        {"id":"R2","type":"router","name":"VyOS-2","x":400,"y":490,"ifaces":[{"name":"eth0","lan":"LAN2","role":"peer"},{"name":"eth5","lan":"LAN4","role":"gw"},{"name":"eth7","lan":"LAN3","role":"gw"},{"name":"eth2","lan":"LAN5","role":"gw","labelDy":112}]},
-        {"id":"R3","type":"router","name":"VyOS-3","x":400,"y":770,"ifaces":[{"name":"eth0","lan":"LAN5","role":"peer"},{"name":"eth4","lan":"LAN6","role":"gw"}]},
-        {"id":"PC1","type":"client","name":"PC1","x":150,"y":260,"color":"purple","ifaces":[{"name":"eth0","lan":"LAN1","role":"dhcp"}]},
+        {"id":"R1","type":"router","name":"VyOS-1","x":400,"y":270,"namePos":"center","ifaces":[{"name":"eth0","lan":"WAN","role":"wan"},{"name":"eth6","lan":"LAN1","role":"gw","labelAt":[-42,25,"end"]},{"name":"eth1","lan":"LAN2","role":"gw"}]},
+        {"id":"R2","type":"router","name":"VyOS-2","x":400,"y":490,"namePos":"center","ifaces":[{"name":"eth0","lan":"LAN2","role":"peer"},{"name":"eth5","lan":"LAN4","role":"gw"},{"name":"eth7","lan":"LAN3","role":"gw","labelAt":[49,-2,"start"]},{"name":"eth2","lan":"LAN5","role":"gw","labelAt":[6,148,"start"]}]},
+        {"id":"R3","type":"router","name":"VyOS-3","x":400,"y":770,"namePos":"center","ifaces":[{"name":"eth0","lan":"LAN5","role":"peer"},{"name":"eth4","lan":"LAN6","role":"gw"}]},
+        {"id":"PC1","type":"client","name":"PC1","x":145,"y":310,"color":"purple","ifaces":[{"name":"eth0","lan":"LAN1","role":"dhcp"}]},
         {"id":"PC4","type":"client","name":"PC4","x":150,"y":488,"color":"orange","ifaces":[{"name":"eth0","lan":"LAN4","role":"dhcp"}]},
-        {"id":"PC3","type":"client","name":"PC3","x":650,"y":492,"color":"green","ifaces":[{"name":"eth0","lan":"LAN3","role":"dhcp"}]},
+        {"id":"PC3","type":"client","name":"PC3","x":670,"y":515,"color":"green","ifaces":[{"name":"eth0","lan":"LAN3","role":"dhcp"}]},
         {"id":"PC6","type":"client","name":"PC6","x":150,"y":770,"color":"yellow","ifaces":[{"name":"eth0","lan":"LAN6","role":"dhcp"}]}
       ]
     }
