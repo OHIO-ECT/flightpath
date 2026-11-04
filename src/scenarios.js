@@ -358,8 +358,8 @@ window.FlightPath.SCENARIOS = {
       "lans": [
         {"id":"WAN","kind":"wan","color":"red","box":[390,70,440,190],"info":[820,125],"infoAlign":"right"},
         {"id":"LAN1","kind":"lan","color":"blue","box":[-80,265,465,155],"info":[-65,392],"sizes":[24,25,26],"nameLeft":true},
-        {"id":"LAN4","kind":"transit","color":"yellow","box":[395,305,440,165],"info":[815,380],"sizes":[26,27,28,29,30],"title":"Interconnect LAN","infoAlign":"right"},
-        {"id":"LAN2","kind":"lan","color":"purple","box":[35,480,345,225],"info":[50,677],"sizes":[24,25,26],"nameLeft":true},
+        {"id":"LAN4","kind":"transit","color":"yellow","box":[395,290,440,180],"info":[815,380],"sizes":[26,27,28,29,30],"title":"Interconnect LAN","infoAlign":"right"},
+        {"id":"LAN2","kind":"lan","color":"purple","box":[35,490,345,215],"info":[50,677],"sizes":[24,25,26],"nameLeft":true},
         {"id":"LAN3","kind":"lan","color":"green","box":[415,490,380,220],"info":[775,680],"sizes":[24,25,26],"infoAlign":"right"}
       ],
       "devices": [
