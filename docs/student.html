@@ -1,0 +1,268 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FlightPath Student Guide</title>
+<link rel="stylesheet" href="../../docs.css">
+<link rel="icon" type="image/png" sizes="32x32" href="../images/favicon-32.png">
+</head>
+<body>
+<header class="page-header">
+  <a class="back-link" href="index.html">&larr; Docs index</a>
+  <h1>Student Guide</h1>
+  <p class="subtitle">Reading the network, adding static routes, testing them from the terminals, sniffing the wires, and what each failure is telling you.</p>
+</header>
+
+<nav class="toc" aria-label="Table of contents">
+  <details open>
+    <summary>On this page</summary>
+    <ul>
+      <li><a href="#the-job">The job</a></li>
+      <li><a href="#the-screen">The screen</a></li>
+      <li class="toc-sub"><a href="#scenarios">Scenarios</a></li>
+      <li><a href="#the-picture">Reading the picture</a></li>
+      <li class="toc-sub"><a href="#hover">Hover cards</a></li>
+      <li class="toc-sub"><a href="#ip-grid">The IP Grid</a></li>
+      <li><a href="#grid-networks">Grid networks: you plan the subnets</a></li>
+      <li class="toc-sub"><a href="#grid-rules">What makes a row right</a></li>
+      <li class="toc-sub"><a href="#grid-routers">How the routers follow your grid</a></li>
+      <li><a href="#adding-routes">Adding a route</a></li>
+      <li class="toc-sub"><a href="#inactive">Why a route is inactive</a></li>
+      <li class="toc-sub"><a href="#summary-routes">One route for several networks</a></li>
+      <li class="toc-sub"><a href="#rings">Rings and meshes</a></li>
+      <li class="toc-sub"><a href="#config-tab">The Configuration tab</a></li>
+      <li><a href="#router-terminal">The router terminal (VyOS)</a></li>
+      <li><a href="#pc-terminal">The PC terminal (Linux)</a></li>
+      <li><a href="#packets">Watching the packets</a></li>
+      <li class="toc-sub"><a href="#background">The packets nobody typed</a></li>
+      <li><a href="#sniffing">Sniffing a wire</a></li>
+      <li class="toc-sub"><a href="#reading-capture">Reading a capture</a></li>
+      <li><a href="#windows">Windows and the dock</a></li>
+      <li><a href="#ospf">OSPF networks</a></li>
+      <li class="toc-sub"><a href="#ospf-wrong">When OSPF finds no neighbour</a></li>
+      <li><a href="#ipv6">IPv6 networks</a></li>
+      <li class="toc-divider"><a href="#paths">The Paths meter</a></li>
+      <li class="toc-sub"><a href="#failures">What each failure means</a></li>
+      <li><a href="#codes">Your code and your saved work</a></li>
+      <li><a href="#touch">On a tablet or a phone</a></li>
+      <li><a href="#keyboard">With the keyboard</a></li>
+    </ul>
+  </details>
+</nav>
+
+<main class="doc-body">
+
+<h2 id="the-job">The job</h2>
+<p>Every router in a FlightPath network already has its addresses and its default route, the route that sends anything it does not know toward the Internet. That gets packets <em>out</em>. It does not get them <em>in</em>: the edge router has no idea which of the routers below it owns a given LAN, and neither does anything else above that LAN. Your job is the static routes that fix that, so that every PC can reach every other PC and 8.8.8.8.</p>
+<p>The first time you open FlightPath, the <strong>Getting Started</strong> card walks you through the four steps. It is in the menu (&#9776;) any time you want it again.</p>
+
+<h2 id="the-screen">The screen</h2>
+<ul>
+  <li><strong>The level badge</strong> (L1 Basic, Exercise 2 and so on) names the network on screen and, like the <strong>Scenarios</strong> button, opens the Scenarios list.</li>
+  <li><strong>The code</strong> beside it names this network. Click it to copy it.</li>
+  <li><strong>Paths</strong> counts the paths that work. It is red when none do, amber when some do and green when all do. Click it for the list.</li>
+  <li><strong>IP Grid</strong> lists every network in use.</li>
+  <li><strong>The menu</strong> (&#9776;) has Load a Code and the IP Grid at the top (Scenarios is the toolbar button, and the level badge); under <strong>Network</strong>, the Plan the IP Grid and Route by OSPF switches, IPv6 (Off, On or Dual) and Start This Network Over; then three flyouts, <strong>Share</strong> (the links and the code), <strong>Settings</strong> (Dark Mode, Reset Layout, Clear All Local Data) and <strong>Docs</strong> (Getting Started, Help and these guides); and About.</li>
+  <li><strong>The dock</strong> along the bottom holds any terminal or sniffer you park there. It stays folded until you do. Its <strong>Topology Summary</strong> tab lists the whole network instead.</li>
+</ul>
+
+<h3 id="scenarios">Scenarios</h3>
+<p><strong>Scenarios</strong> in the toolbar drops a list of four flyouts; point at one (or tap it) to open it:</p>
+<ul>
+  <li><strong>Practice Networks &#9656;</strong>, L1 to L5: each click builds a fresh network at that level with new numbers. L5 Many Routers is the big one: nine routers, five PCs and two servers, with loops everywhere.</li>
+  <li><strong>Exercises &#9656;</strong>, Exercise 1 to 4: the networks in the routing exercises handout, with the handout's own numbers and router names (VyOS-1 and so on), so your worksheet answers can be checked here. Everyone who opens one gets the same network. The list ends with <strong>Download the Handout (PDF)</strong>, the handout itself, to work on paper.</li>
+  <li><strong>Topologies &#9656;</strong> holds six network shapes: <strong>Star</strong> (a hub with spokes), <strong>Bus</strong> (one shared LAN with several routers on it), <strong>Ring</strong>, <strong>Partial Mesh</strong>, <strong>Full Mesh</strong> (every router linked to every other) and <strong>Hybrid</strong> (a ring with a star and a bus off it). Each click builds a fresh one with new numbers.</li>
+  <li><strong>Generated Networks &#9656;</strong> at the bottom holds four sizes. <strong>Simple</strong> is two routers, as in L1 Basic; <strong>Small</strong>, <strong>Medium</strong> and <strong>Large</strong> are three to seven routers in a chain with branches off it. Each click grows a network of a new shape. A branch gives the router above it two different next hops, so its routes do not all go the same way.</li>
+</ul>
+<p>The menu (&#9776;) has three switches: <strong>Plan the IP Grid</strong>, to plan the addressing yourself, <strong>Route by OSPF</strong>, to route with OSPF instead of static routes, and <strong>IPv6</strong>, which steps Off (IPv4 only), On (IPv6 only) and Dual (IPv4 and IPv6 together). Grid and OSPF combine with each other and with Dual; IPv6 On goes alone, since FlightPath's Grid and OSPF are IPv4's. Flipping one changes the network on screen to that kind, the same level with its own numbers (your work on the other kind is kept under its own code), and every new practice or generated network you choose in Scenarios gets the same switches; the menu shows which are on. A handout exercise keeps the handout's setup. The <strong>Link</strong> button beside a row copies a link to it, and <strong>Load a Code</strong> in the menu opens a code your instructor or a classmate gave you.</p>
+
+<h2 id="the-picture">Reading the picture</h2>
+<p>Each coloured box is a LAN, labelled with its name, its network number and prefix, and its usable range. The red box at the top is the WAN, the network your edge router shares with the ISP; the Internet cloud above it is the ISP's router. A yellow box between two routers is an interconnect LAN: no PCs, just the two routers' interfaces.</p>
+<p>Beside every router port is its interface name (eth0, eth1 and so on) and its address. A PC's end of the wire shows only its interface name, because a PC gets its address from its router by DHCP.</p>
+<p>Drag any icon to tidy the drawing; drag empty space to pan; use the wheel, a pinch, or the <strong>+</strong>, <strong>&#8722;</strong> and <strong>Fit</strong> buttons to zoom. <strong>Reset Layout</strong> (Settings, in the menu) puts every icon and name back.</p>
+<p>Each router's and PC's name sits on top of everything else, in a spot clear of the interface labels and the LAN boxes' text. If you would rather have it somewhere else, drag the name itself: it moves on its own and stays where you put it, travelling with its icon. Right-click a moved name (press and hold on a touchscreen) for <strong>Reset Name Position</strong>. Double-clicking a name opens its device, as double-clicking the icon does.</p>
+
+<h3 id="hover">Hover cards</h3>
+<p>Rest the mouse on a <strong>router</strong> to see its route table, in the same form <code>show ip route</code> prints it, and its interfaces. Rest it on a <strong>PC</strong> to see the address, gateway and DNS server DHCP gave it. Rest it on a <strong>wire</strong> to see that network's number and range. On a touchscreen, press and hold instead.</p>
+
+<h3 id="ip-grid">The IP Grid</h3>
+<p>In a Grid network you fill the IP Grid in yourself; see <a href="#grid-networks">Grid networks</a>. Otherwise it is the handout table for this network: every LAN's network number and prefix, usable range, broadcast address, host count and gateway. The LANs are carved from one block, largest first, so the grid reads like a Visual Subnet Calculator division of it; a row in italics is spare space nobody uses. The WAN is listed on its own, because it comes from the ISP and is not part of your block.</p>
+
+<h2 id="grid-networks">Grid networks: you plan the subnets</h2>
+<p>When the level badge ends in <strong>+ Grid</strong>, the IP Grid starts empty and the addressing is yours. You get the block (in the IP Grid's first line) and what each LAN needs (in its box and its grid row): the number of usable addresses it must have, the gateway included. An interconnect needs 2, one for each router.</p>
+<p>Open the <strong>IP Grid</strong> and, for each LAN, type its <strong>Network #</strong> as a network number and prefix (like <code>10.73.154.128/26</code>) and its <strong>Gateway</strong>, the router address its PCs use. An entry counts when you press <span class="kbd">Enter</span>, <span class="kbd">Tab</span> or click away; the rest of the row (usable range, broadcast, hosts) fills in, the LAN box relabels, and the routers take their addresses. Until a LAN's row is right, its box says "not planned yet", its router interfaces say "no address", and nothing crosses it.</p>
+<p>Each LAN's row is a goal of its own, so the toolbar counts <strong>Goals</strong> instead of Paths: every row planned, then every path working. Then add the static routes as in any network, using your own addresses.</p>
+
+<h3 id="grid-rules">What makes a row right</h3>
+<ul>
+  <li>The network number is a real network number for its prefix, inside your block, and no two LANs overlap. A row that breaks one of these says why and is not used.</li>
+  <li>The prefix holds at least what the LAN needs. A LAN that is too small still works on the wire, so it is used, but its row is not done until it is big enough.</li>
+  <li>The gateway is a usable address on that LAN, not its network number or its broadcast.</li>
+</ul>
+<p>Any plan that keeps these rules is right; there is no single answer. Largest first, on the boundaries, with the gateway at the last usable address, is the course convention, and it is the tidiest.</p>
+
+<h3 id="grid-routers">How the routers follow your grid</h3>
+<p>On each LAN, the router that is its gateway takes the gateway address you entered, and a router reached through that LAN (on an interconnect) takes the first usable address, or the last if your gateway is the first. The PCs lease addresses from their gateway router. Each inner router's default route points at the gateway of the LAN above it and keeps following your grid, even after you add static routes, until you set a default route yourself (on the Configuration tab, or by adding or deleting <code>0.0.0.0/0</code>); from then on it is yours. Change a row after you have added routes and the routes that pointed at the old addresses go inactive, as they would on real routers.</p>
+
+<h2 id="adding-routes">Adding a route</h2>
+<p>Double-click a router (double-tap on a touchscreen) to open its window on the <strong>Routes</strong> tab. The table lists every route it has: <em>Connected</em> for the networks on its own interfaces, <em>Default</em> for its gateway, and <em>Static</em> for the ones you add.</p>
+<p>A static route needs two things:</p>
+<ul>
+  <li><strong>The destination network</strong>, as a network number and prefix, such as <code>172.16.3.0/24</code>. An address inside the network is refused, and the message names the network it belongs to.</li>
+  <li><strong>The next hop</strong>: the address of the next router toward that network, on a network this router is connected to. It is never this router's own address, and never an address two routers away.</li>
+</ul>
+<p>Press <strong>Add Route</strong>. The route table, the hover card and the Paths meter all update at once. <strong>Delete</strong> on a row removes the route.</p>
+
+<h3 id="inactive">Why a route is inactive</h3>
+<p>A route you add can be <strong>inactive</strong>, highlighted in the table with the reason, and an inactive route forwards nothing:</p>
+<ul>
+  <li><em>The next hop is not on any network this router is connected to.</em> The router has no way to reach that address directly. Use the address of the neighbouring router on the LAN you share with it.</li>
+  <li><em>The next hop is this router's own address.</em> Pointing a route at yourself goes nowhere.</li>
+</ul>
+<p>A route also goes inactive if you change an interface address so that its next hop is no longer on a connected network, and comes back when you fix it.</p>
+
+<h3 id="summary-routes">One route for several networks</h3>
+<p>FlightPath picks routes by longest match, as a real router does: the most specific route that covers the destination wins, and a connected network beats a static route of the same length. So one shorter route can cover several LANs that sit together in the block, as long as every network it covers lies in the same direction from that router. Paths checks what works, not how many routes you used; when every path is green, the banner tells you how many static routes your routers use, so you can compare.</p>
+
+<h3 id="rings">Rings and meshes</h3>
+<p>In a Ring, a Mesh or a Hybrid network some LANs can be reached two ways, so there is more than one right answer: any routes that make every path work are right. The short way is usually the better one, and a shorter path means fewer hops in <code>traceroute</code>. Two routers that each send the same network to the other make a loop: the ping says <em>Time to live exceeded</em>, and traceroute shows the same addresses repeating. Every router's default route still goes the way toward the Internet it always did.</p>
+
+<h3 id="config-tab">The Configuration tab</h3>
+<p>The Configuration tab shows each interface's address and prefix, the router's default gateway (its 0.0.0.0/0 route) and the DNS server it hands its PCs. In the basic levels these are all set correctly, and you should not need to change them. They are there so you can see what breaks when one is wrong: give an interface a different address, press <strong>Apply</strong>, and watch which routes and paths fail. <strong>Revert</strong> drops what you typed, and <strong>Start This Network Over</strong> in the menu puts everything back.</p>
+
+<h2 id="router-terminal">The router terminal (VyOS)</h2>
+<p>The <strong>Terminal</strong> tab is the router's console, and it answers the way the lab's VyOS routers do. Type <code>help</code> for the list. The commands that matter most:</p>
+<pre><code>show ip route
+configure
+set protocols static route 172.16.3.0/24 next-hop 172.16.2.1
+commit
+save
+exit</code></pre>
+<p><code>compare</code> shows what you have changed but not committed, <code>delete protocols static route 172.16.3.0/24</code> removes a route, and <code>exit discard</code> leaves configuration mode without your changes. In configuration mode, <code>run show ip route</code> runs an operational command. A router can <code>ping</code> and <code>traceroute</code> too, from its own addresses.</p>
+<p>A route added in the terminal and one added on the Routes tab are the same route; each shows up in the other at once.</p>
+
+<h2 id="pc-terminal">The PC terminal (Linux)</h2>
+<p>Double-click a PC to open its terminal. It answers like a Linux host:</p>
+<ul>
+  <li><code>ping 8.8.8.8</code> sends four echo requests; <code>ping -c 1 172.16.3.10</code> sends one.</li>
+  <li><code>traceroute 8.8.8.8</code> lists the routers on the way, one probe per hop.</li>
+  <li><code>ip a</code> and <code>ip route</code> show the address and the default route DHCP gave it; <code>cat /etc/resolv.conf</code> shows its DNS server.</li>
+  <li><code>nslookup google.com</code> looks a name up. Names work in <code>ping</code> and <code>traceroute</code> too, once the PC can reach its DNS server.</li>
+</ul>
+<p><span class="kbd">Ctrl+C</span> stops a running ping, <span class="kbd">Up</span> and <span class="kbd">Down</span> walk the command history, and <code>clear</code> clears the screen.</p>
+
+<h2 id="packets">Watching the packets</h2>
+<p>Every packet a terminal sends rides the wires as a ball, hop by hop, in the colours ENE uses:</p>
+<table>
+  <thead><tr><th>Colour and shape</th><th>What it is</th></tr></thead>
+  <tbody>
+    <tr><td>Blue dot</td><td>A request on its way, still carrying the sender's own address.</td></tr>
+    <tr><td>Yellow, in a dashed ring</td><td>A request the edge router has translated (NAT), so it now carries the router's WAN address. The dashed ring always means NAT.</td></tr>
+    <tr><td>Green ring</td><td>A reply on its way back.</td></tr>
+    <tr><td>Orange ring, in a dashed ring</td><td>A reply still addressed to the edge router's WAN address, before the router translates it back.</td></tr>
+    <tr><td>Red diamond</td><td>An error: a router saying it cannot deliver the packet. The router that refused it flashes red.</td></tr>
+    <tr><td>Amber triangle</td><td>A traceroute probe's time ran out at that router, which answers with Time to live exceeded.</td></tr>
+    <tr><td>Gold square</td><td>OSPF: routers talking to each other, in an OSPF network.</td></tr>
+  </tbody>
+</table>
+<p>A ball that fades out where it stands was lost: nobody had anywhere to send it, or the reply had no way home. A ball that sinks into the cloud has gone out to the Internet.</p>
+<p>If the moving balls are hard to watch, <strong>Animations</strong> in Settings (in the menu) steps through Full, Reduced (each ball shows on one wire at a time, without sliding) and Off (no balls at all); the terminals and the sniffers still tell you everything. It starts at Full. <strong>Background Traffic</strong> in Settings turns off the packets nobody typed (below).</p>
+
+<h3 id="background">The packets nobody typed</h3>
+<p>Some balls appear on their own, because a real network sends them without anyone typing a command:</p>
+<ul>
+  <li><strong>DHCP.</strong> When a network opens, each PC asks for its address: a Discover from the PC, an Offer from its router, a Request, and an ACK (blue from the PC, green from the router). The edge router gets its WAN address from the ISP the same way. A PC asks again whenever its router's address on that LAN changes.</li>
+  <li><strong>OSPF hellos.</strong> In an OSPF network, every router sends a hello every ten seconds on each interface in OSPF that is not passive, to everything on that LAN. That is why a PC LAN should be passive: its PCs have no use for them.</li>
+  <li><strong>Becoming neighbours.</strong> When two routers find each other, they trade what they know: Hello, DB Description, LS Request, LS Update and LS Acknowledge.</li>
+  <li><strong>News.</strong> When a router's networks change, it sends an LS Update to its neighbours, and each acknowledges it and passes it on.</li>
+</ul>
+<p>A sniffer lists all of them, with the transaction ID or the router ID in the description. The one thing never shown is ARP.</p>
+
+<h2 id="sniffing">Sniffing a wire</h2>
+<p>Double-click a wire, or right-click it (press and hold on a touchscreen) and pick <strong>Sniff</strong>, to open a sniffer on that network. The wire turns green and carries a magnifier while the sniffer is open. Every packet that crosses it from then on becomes a row, with Wireshark's columns: number, time, source, destination, protocol, length, which way it crossed, and a description. A router's right-click menu offers a sniffer on each of its wires too.</p>
+<p>Click a row for its detail: the frame, the IPv4 header with its time to live (or the IPv6 header with its hop limit), and the ICMP, ICMPv6, UDP or DNS part. <strong>Clear</strong> empties the capture.</p>
+
+<h3 id="reading-capture">Reading a capture</h3>
+<ul>
+  <li><strong>NAT.</strong> Sniff the WAN and ping 8.8.8.8 from a PC: the request leaves with the edge router's WAN address as its source, not the PC's, and the row is marked as translated. Sniff a LAN inside and the same ping carries the PC's own address.</li>
+  <li><strong>TTL.</strong> A PC sends with a time to live of 64, and every router that forwards a packet takes one off. A request crossing the second wire from its PC shows 63.</li>
+  <li><strong>The way back.</strong> If the requests cross a wire and the replies never do, the reply is going somewhere else, or nowhere.</li>
+  <li><strong>Traceroute</strong> sends UDP probes to ports from 33434 up, and each router that times one out answers with an ICMP Time to live exceeded.</li>
+  <li><strong>Names.</strong> A name lookup is a DNS query to 8.8.8.8 and its response, and both show in the capture.</li>
+</ul>
+
+<h2 id="windows">Windows and the dock</h2>
+<p>Terminals and sniffers open as windows floating over the network, so you can watch the balls while you type. Drag a window by its title bar, resize it from its bottom corner, and click it to bring it to the front.</p>
+<p>Press <strong>Dock</strong> on a window to park it in the dock along the bottom, as a tab. The dock opens when you dock something, and folds away again when the last docked window leaves. On a tab, <strong>&#10697;</strong> floats the window again where it was, and <strong>&#10005;</strong> closes it. The <strong>&#9652;</strong> button at the dock's right end opens or folds it by hand. A window keeps everything as it moves: a terminal its history, a sniffer its capture.</p>
+<p>The router window floats the same way; close it with its &#10005; or <span class="kbd">Escape</span>.</p>
+<p>The dock has two tabs at its left end. <strong>Consoles</strong> shows the docked windows. <strong>Topology Summary</strong> (Summary on a phone) lists the network instead: every device (routers first, then the PCs, then the Internet) with what it is, its addresses and the LANs it is on, and every LAN with its network and who is on it. Open a device (&#9656;) for a row per port, with its address and who else is on that LAN. Click a row to pick its device on the network, double-click it to open the device or sniff the LAN, and right-click it for its menu. Docking a window goes back to Consoles.</p>
+
+<h2 id="ospf">OSPF networks</h2>
+<p>When the level badge ends in <strong>+ OSPF</strong>, the routers learn their routes for themselves. Only the edge router starts with a route, its default to the ISP; you turn OSPF on and the routers tell each other which networks they have.</p>
+<ul>
+  <li><strong>On the Configuration tab</strong>, tick <strong>In OSPF</strong> for each of a router's interfaces. That is the network statement <code>set protocols ospf area 0 network &lt;network&gt;/&lt;prefix&gt;</code>, which you can type in the Terminal tab instead (then <code>commit</code>).</li>
+  <li><strong>On the edge router</strong>, tick <strong>Advertise the default route</strong> (<code>set protocols ospf default-information originate</code>). Without it the other routers learn every LAN but not the way to the Internet.</li>
+  <li><strong>Passive</strong> (<code>set protocols ospf interface eth5 passive</code>) still advertises a LAN, but looks for no neighbours on it: the right choice for a LAN with only PCs.</li>
+</ul>
+<p>Learned routes are the <code>O</code> lines in <code>show ip route</code> and the OSPF rows on the Routes tab, with the router each was learned from; <code>[110/20]</code> is OSPF's distance and the path's cost, 10 a link. <code>show ip ospf neighbor</code> lists a router's neighbours, and <code>show ip ospf route</code> what OSPF has worked out. If you add a static route to a network OSPF also knows, the static route wins, and the OSPF one is listed without its <code>&gt;*</code>.</p>
+
+<h3 id="ospf-wrong">When OSPF finds no neighbour</h3>
+<p>Two routers on a LAN become neighbours only when both have their interface there in OSPF, in the <strong>same area</strong>, on the <strong>same subnet</strong> (the same prefix), and neither is passive on it. If <code>show ip ospf neighbor</code> comes up empty, check those four. A LAN that no router puts in a network statement is simply not advertised, so nothing beyond its own router can reach it.</p>
+
+<h2 id="ipv6">IPv6 networks</h2>
+<p>With <strong>IPv6</strong> at <strong>Dual</strong> (a badge ending in <strong>+ Dual Stack</strong>), every LAN has an IPv6 network beside its IPv4 one, and the routers need IPv6 routes as well; the IPv4 side works exactly as before. At <strong>On</strong> (<strong>+ IPv6 Only</strong>) there is no IPv4 at all: the boxes, the labels, the IP Grid and the Routes tab are IPv6 alone, a plain <code>ping</code> or <code>traceroute</code> is IPv6, and names are looked up over IPv6 too.</p>
+<ul>
+  <li><strong>The numbers.</strong> Your site is a /48, such as <code>2001:db8:4f2e::/48</code>, and each LAN is a /64 of it named after the LAN: LAN3 is <code>2001:db8:4f2e:3::/64</code>. Each LAN's box has an <strong>IPv6 Network</strong> line, and the IP Grid has an IPv6 table. A router port's label has a third line, the end of its IPv6 address: <code>::1</code> on a LAN it is the gateway for is that LAN's prefix and ::1, and the router below it on an interconnect is <code>::2</code>.</li>
+  <li><strong>The PCs set themselves up.</strong> A PC hears its router's Router Advertisement and makes its own address from the LAN's /64 and its MAC (SLAAC), and its default route is the router's link-local address, the one starting <code>fe80::</code>. Try <code>ip -6 a</code> and <code>ip -6 route</code> on a PC. Sniff a PC's LAN as a network loads to see the Router Solicitation and Advertisement.</li>
+  <li><strong>The routes.</strong> On the Routes tab, under <strong>IPv6 Routes</strong>, add a destination /64 and a next hop, the next router's address on a network this one is connected to (its <code>::1</code> or <code>::2</code>, not its <code>fe80::</code> one). In the Terminal: <code>configure</code>, <code>set protocols static route6 2001:db8:4f2e:3::/64 next-hop 2001:db8:4f2e:4::2</code>, <code>commit</code>. <code>show ipv6 route</code> lists them.</li>
+  <li><strong>No NAT.</strong> IPv6 has no NAT here: the ISP sends your whole /48 to the edge router, so a reply from the Internet comes back to the PC's own address, and the edge router needs a route down to each of your LANs. In IPv4, NAT hid that.</li>
+  <li><strong>Testing.</strong> In a dual stack network, <code>ping -6</code> and <code>traceroute -6</code> (or <code>ping6</code>, <code>traceroute6</code>) go over IPv6, as does a ping to an IPv6 address: <code>ping -6 2001:4860:4860::8888</code> is 8.8.8.8's IPv6 twin, and <code>ping -6 google.com</code> looks the name up (over IPv4) and pings its IPv6 address. The Paths meter counts the IPv6 paths too.</li>
+</ul>
+<p>In an OSPF network the IPv6 routes are still static: FlightPath's OSPF is IPv4's.</p>
+
+<h2 id="paths">The Paths meter</h2>
+<p>A network works when every PC reaches every other PC and every PC reaches 8.8.8.8. The Paths meter counts those paths, and turns green with a banner when they all work. Click it for the list: each path says whether it works and, when it does not, why. Click a path to open the first PC's terminal and ping it, and watch where it goes.</p>
+
+<h3 id="failures">What each failure means</h3>
+<table>
+  <thead><tr><th>What you see</th><th>What it means</th></tr></thead>
+  <tbody>
+    <tr><td>No reply, 100% packet loss</td><td>The request or the reply was lost on the way. Most often the request arrived and some router on the way back has no route to the sender's network. Sniff the wires to find the one the reply never crosses.</td></tr>
+    <tr><td>Destination Net Unreachable</td><td>A router had no route for the destination at all, not even a default route. The reply says which router.</td></tr>
+    <tr><td>Destination Host Unreachable</td><td>A route sent the packet to a next hop nobody answers for, or a PC's gateway does not answer.</td></tr>
+    <tr><td>Time to live exceeded</td><td>The packet went round in a loop: two routers each think the other is the way there. Traceroute shows the same addresses repeating.</td></tr>
+    <tr><td>Network is unreachable (on the PC)</td><td>The PC has no address, because its router has none on that LAN to hand out by DHCP.</td></tr>
+    <tr><td>The other PC has no address (in the Paths list)</td><td>The far PC has no lease, so nothing can reach it. In a Grid network its LAN's row is not right yet.</td></tr>
+    <tr><td>Temporary failure in name resolution</td><td>The PC cannot reach its DNS server, 8.8.8.8. Fix the path to the Internet first.</td></tr>
+  </tbody>
+</table>
+
+<h2 id="codes">Your code and your saved work</h2>
+<p>The code in the toolbar, and in the address bar after the <code>#</code>, names your network. Anyone who opens it gets the same network. Your routes and changes are saved in this browser, under that code, as you make them: reopen the link and you pick up where you left off. Another browser or another computer starts from the beginning.</p>
+<p>If your instructor posted an <strong>assignment link</strong>, opening it gives you a network of your own at that level, with a code of your own in the address bar. Bookmark that, or copy it from the menu, to come back to your work.</p>
+<p><strong>Start This Network Over</strong> in the menu removes every change you made on this network. <strong>Clear All Local Data</strong> (Settings, in the menu) removes FlightPath's saved work for every network from this browser.</p>
+
+<h2 id="keyboard">With the keyboard</h2>
+<p>Everything works without a mouse:</p>
+<ul>
+  <li><strong>Tab</strong> goes through the toolbar, the network, each device on it and then each wire, and the windows. Focus on a device or a wire shows its card; <strong>Escape</strong> puts the card away.</li>
+  <li>On the network itself, the <strong>arrow keys</strong> pan and <strong>+</strong> and <strong>&#8722;</strong> zoom. The pan buttons beside Fit do the same with a click or a tap.</li>
+  <li>On a device, <strong>Enter</strong> opens it (a router's window, a PC's terminal) and <strong>Shift+F10</strong> or the Menu key opens its menu: a sniffer for each of its LANs, and <strong>Move</strong>, which puts the device where you next click or tap. The <strong>arrow keys</strong> move a device (with Shift, further).</li>
+  <li>On a wire, <strong>Enter</strong> sniffs it and <strong>Shift+F10</strong> opens its menu. A wire is named for its two ends and its LAN, such as "Wire from R2 eth5 to PC3 eth0, on LAN3".</li>
+  <li>In the dock's <strong>Topology Summary</strong>, <strong>Up</strong> and <strong>Down</strong> (and Home and End) move through the rows, <strong>Right</strong> opens a device or a group and <strong>Left</strong> closes it or goes back up, <strong>Enter</strong> opens a device or sniffs a port's or a LAN's wire, and <strong>Shift+F10</strong> opens its menu. The device on the row you reach is picked on the network, and moved into view if it was off screen. With a screen reader, this is the easiest way round a network.</li>
+  <li>In a menu, the arrow keys move between its items. On the router window's tabs and on the dock's tabs, Left and Right move between them. A window's title bar takes focus, and the arrow keys move the window.</li>
+  <li><strong>Escape</strong> closes what is open, a card, a menu, a dialog or the router window, and focus goes back to where it was.</li>
+  <li>In a terminal, Up and Down step through what you typed, and <strong>Ctrl+C</strong> stops a command that is still running.</li>
+</ul>
+
+<h2 id="touch">On a tablet or a phone</h2>
+<p>Everything works by touch: tap to select, double-tap a router or a PC to open it, double-tap a wire to sniff it, press and hold for a hover card (on a device or its name) or for a wire's menu or a moved name's, drag to move an icon, a name or the view, and pinch to zoom. Windows drag by their title bars and resize from their corners. On a phone, the windows open no taller than half the screen so the network stays in view, and the Scenarios button steps aside: open the list from the level badge or the menu. The menu's flyouts, and Scenarios' Generated Networks, open under their rows.</p>
+
+</main>
+
+<footer class="page-footer">
+  <p>FlightPath is an Izzy Tool at the Interactive Zone @ ECT. <a href="index.html">Docs index</a> &middot; <a href="../index.html">Open FlightPath</a></p>
+</footer>
+</body>
+</html>

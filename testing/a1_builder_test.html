@@ -1,0 +1,413 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>A1 Scenario Builder</title>
+<style>iframe { width: 1400px; height: 900px; border: 1px solid #ccc; }</style></head>
+<body>
+<pre id="out">running...</pre>
+<iframe id="app" title="application under test"></iframe>
+<script src="../src/rng.js"></script>
+<script src="../src/net.js"></script>
+<script src="../src/scenarios.js"></script>
+<script src="../src/levels.js"></script>
+<script src="../src/codes.js"></script>
+<script src="../src/gen.js"></script>
+<script src="../src/engine.js"></script>
+<script src="../src/model.js"></script>
+<script src="../src/scenfile.js"></script>
+<script>
+// A1: the Scenario Builder. The scenarios file round trips through its one
+// writer; the roles worked out from the wiring are the hand-written ones;
+// the topology rules catch what cannot be routed; a LAN with several
+// routers below its gateway or several PCs gets distinct addresses, in
+// plain and Grid networks; and the builder itself, at index.html#edit,
+// drags, adds, wires, checks, routes with the answer, downloads and tries.
+// Over http, for the iframe and the fetch of the file.
+(function () {
+  var lines = [], pass = 0, fail = 0, errors = [];
+  function ok(label, cond, detail) {
+    if (cond) { pass++; lines.push('PASS ' + label); }
+    else { fail++; lines.push('FAIL ' + label + (detail ? ' :: ' + detail : '')); }
+  }
+  var KEYS = ['flightpath.welcome', 'flightpath.progress', 'flightpath.theme', 'flightpath.builder'];
+  function clean() { KEYS.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* storage off */ } }); }
+  function finish(err) {
+    if (err) { fail++; lines.push('FAIL threw :: ' + (err.stack || err)); }
+    clean();
+    document.getElementById('out').textContent =
+      lines.join('\n') + '\n\n' + (fail === 0 ? 'ALL ' + pass + ' PASS' : (fail + ' FAILED, ' + pass + ' passed'));
+    document.title = fail === 0 ? 'PASS ' + pass : 'FAIL ' + fail;
+  }
+  if (!/^https?:$/.test(location.protocol)) { lines.push('FAIL this harness needs http; run testing/sweep.py'); fail++; finish(); return; }
+  clean();
+  localStorage.setItem('flightpath.welcome', '1');
+  var FP = window.FlightPath, SF = FP.scenfile, net = FP.net, fmt = net.formatAddr;
+  // The level a New Practice scenario takes: the first number nothing has.
+  var NEW = 1;
+  while (FP.levels.get(NEW)) NEW++;
+  var NEWC = FP.codes.encode({ level: NEW, opts: 0, seed: 0 }).charAt(4);
+  function clone(x) { return JSON.parse(JSON.stringify(x)); }
+  function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function texts(p) { return p.map(function (x) { return x.level + ': ' + x.text; }); }
+  function errs(p) { return p.filter(function (x) { return x.level === 'error'; }); }
+
+  // A small scenario to bend: the edge router, one router below on an
+  // interconnect, one LAN with a PC.
+  function basic() {
+    return {
+      id: 20, name: 'T', short: 'T', blurb: '', wan: [28],
+      lans: [{ id: 'WAN', kind: 'wan', color: 'red', box: [370, 90, 430, 145], info: [430, 155] },
+             { id: 'LAN1', kind: 'transit', color: 'yellow', box: [370, 305, 430, 150], info: [430, 375], sizes: [26, 27, 28, 29, 30], title: 'Interconnect LAN' },
+             { id: 'LAN2', kind: 'lan', color: 'green', box: [430, 465, 370, 155], info: [450, 580], sizes: [24, 25, 26] }],
+      devices: [{ id: 'NET', type: 'cloud', name: 'Internet', x: 400, y: 48, ifaces: [{ name: 'isp', lan: 'WAN', role: 'isp' }] },
+                { id: 'R1', type: 'router', name: 'R1', x: 400, y: 270, ifaces: [{ name: 'eth0', lan: 'WAN' }, { name: 'eth1', lan: 'LAN1' }] },
+                { id: 'R2', type: 'router', name: 'R2', x: 400, y: 490, ifaces: [{ name: 'eth0', lan: 'LAN1' }, { name: 'eth1', lan: 'LAN2' }] },
+                { id: 'PC2', type: 'client', name: 'PC2', x: 650, y: 500, color: 'green', ifaces: [{ name: 'eth0', lan: 'LAN2' }] }]
+    };
+  }
+  function lan(s, id) { return s.lans.filter(function (l) { return l.id === id; })[0]; }
+  function dev(s, id) { return s.devices.filter(function (d) { return d.id === id; })[0]; }
+  function role(s, d, lanId) { return dev(s, d).ifaces.filter(function (f) { return f.lan === lanId; })[0].role; }
+  function routed(base) {
+    FP.model.load({ kind: base.fixed ? 'fixed' : 'net', level: base.level, opts: base.opts, seed: 1, code: base.code }, { base: base });
+    var before = FP.engine.goals(FP.model.effective()).filter(function (g) { return g.ok; }).length;
+    var sol = FP.gen.solution(base);
+    Object.keys(sol).forEach(function (rid) { sol[rid].forEach(function (r) { FP.model.addRoute(rid, fmt(r.network) + '/' + r.prefix, fmt(r.via)); }); });
+    var g = FP.engine.goals(FP.model.effective());
+    return { before: before, ok: g.filter(function (x) { return x.ok; }).length, n: g.length };
+  }
+
+  fetch('../src/scenarios.js', { cache: 'no-store' }).then(function (r) { return r.text(); }).then(function (fileText) {
+    lines.push('-- the file');
+    ok('serialize() writes src/scenarios.js back byte for byte', SF.serialize(FP.SCENARIOS) === fileText);
+    ok('the file is ASCII and has no dashes', /^[\x0a\x20-\x7e]*$/.test(fileText));
+    var data = clone(FP.SCENARIOS), same = true, clean2 = true;
+    ['practice', 'exercises'].forEach(function (k) {
+      data[k].forEach(function (s, i) {
+        var p = SF.check(s, k, data);
+        if (JSON.stringify(s) !== JSON.stringify(FP.SCENARIOS[k][i])) same = false;
+        p = p.filter(function (x) { return x.level !== 'note'; });
+        if (p.length) { clean2 = false; lines.push('   ' + s.short + ': ' + texts(p).join(' | ')); }
+      });
+    });
+    ok('the roles and kinds worked out from the wiring are the ones in the file, in every scenario', same);
+    ok('and every one passes the check without a warning', clean2);
+    ok('levels.js reads the file: L1 to L5, the topologies, four exercises, the generated sizes added after', FP.levels.list.map(function (l) { return l.id; }).join() === '1,2,3,4,5,9,10,11,12,14,13,8,15,6,7' &&
+       FP.levels.exercises.length === 4 && FP.levels.GENERATED.join() === '8,15,6,7' && !FP.levels.trying);
+
+
+    lines.push('-- the topology rules');
+    var s = basic(); SF.derive(s);
+    ok('the edge router is wan on the WAN and gw below; the router below is peer then gw; the PC dhcp',
+       role(s, 'R1', 'WAN') === 'wan' && role(s, 'R1', 'LAN1') === 'gw' && role(s, 'R2', 'LAN1') === 'peer' && role(s, 'R2', 'LAN2') === 'gw' && role(s, 'PC2', 'LAN2') === 'dhcp');
+    s = basic(); lan(s, 'LAN2').kind = 'transit'; lan(s, 'LAN2').sizes = SF.DEFAULT_SIZES.transit.slice(); lan(s, 'LAN2').title = 'Interconnect LAN'; SF.derive(s);
+    ok('a LAN with a PC is a lan: its prefix choices and title follow the kind', lan(s, 'LAN2').kind === 'lan' && lan(s, 'LAN2').sizes.join() === '24,25,26' && !lan(s, 'LAN2').title);
+    s = basic(); s.devices.push({ id: 'R3', type: 'router', name: 'R3', x: 0, y: 0, ifaces: [{ name: 'eth0', lan: 'LAN2' }, { name: 'eth1', lan: 'LAN1' }] });
+    var lp = SF.derive(s);
+    ok('a loop is no error but a note, and the port that closes it is a cross link (A2)', !errs(lp).length && lp.some(function (x) { return x.level === 'note' && /LAN2 closes a loop/.test(x.text); }) &&
+       role(s, 'R3', 'LAN1') === 'peer' && role(s, 'R3', 'LAN2') === 'link', texts(lp).join(' | '));
+    s = basic(); s.devices.push({ id: 'R3', type: 'router', name: 'R3', x: 0, y: 0, ifaces: [] });
+    ok('so is a router with no way up', errs(SF.derive(s)).some(function (x) { return /R3 has no way up/.test(x.text); }));
+    s = basic(); dev(s, 'R2').ifaces.pop();
+    ok('and PCs on a LAN with no router', errs(SF.derive(s)).some(function (x) { return /LAN2 has PCs but no router/.test(x.text); }));
+    s = basic(); dev(s, 'R2').ifaces.push({ name: 'eth2', lan: 'WAN' });
+    ok('and a second router on the WAN', errs(SF.derive(s)).some(function (x) { return /Only the edge router is on the WAN/.test(x.text); }));
+    s = basic(); dev(s, 'PC2').ifaces[0].lan = 'WAN';
+    ok('and a PC on the WAN', errs(SF.derive(s)).some(function (x) { return /PC2 is on the WAN/.test(x.text); }));
+    s = basic(); s.devices.pop();
+    ok('and no PCs at all', errs(SF.derive(s)).some(function (x) { return /no PCs/.test(x.text); }));
+
+    lines.push('-- the other rules');
+    s = basic(); s.id = 6;
+    ok('a practice level cannot take a generated size\'s number', errs(SF.check(s, 'practice', null)).some(function (x) { return /level number/.test(x.text); }));
+    s = basic(); lan(s, 'LAN2').sizes = [30]; s.devices.push({ id: 'PC9', type: 'client', name: 'PC9', x: 1, y: 1, color: 'green', ifaces: [{ name: 'eth0', lan: 'LAN2' }] });
+    ok('a prefix choice too small for what is wired to it is an error', errs(SF.check(s, 'practice', null)).some(function (x) { return /LAN2's \/30 holds 2/.test(x.text); }));
+    s = basic(); s.devices[1].name = 'R' + String.fromCharCode(233) + '1';
+    ok('names are plain ASCII (an accented letter is refused)', errs(SF.check(s, 'practice', null)).some(function (x) { return /device name/.test(x.text); }));
+    var e = basic(); delete e.wan; e.id = 'E9'; e.n = 9; e.fixed = { WAN: '100.64.0.0/30', LAN1: '10.0.0.0/30', LAN2: '10.0.0.1/24' };
+    var ep = SF.check(e, 'exercises', null);
+    ok('an exercise\'s network must be a network number', ep.some(function (x) { return /LAN2's 10.0.0.1\/24 is not a network number/.test(x.text); }), texts(ep).join(' | '));
+    e.fixed.LAN2 = '10.0.0.0/24';
+    ok('and must not overlap another', SF.check(e, 'exercises', null).some(function (x) { return /overlaps/.test(x.text); }));
+    e.fixed.LAN2 = '10.0.1.0/24'; e.isp = '100.64.0.9';
+    ok("and the ISP's address must be on the WAN", SF.check(e, 'exercises', null).some(function (x) { return /ISP's WAN address/.test(x.text); }));
+    delete e.isp;
+    ok('a good exercise passes', !SF.check(e, 'exercises', null).length, texts(SF.check(e, 'exercises', null)).join(' | '));
+    var a = clone(FP.SCENARIOS.practice[2]), b = clone(a); b.devices[1].x += 40; b.lans[1].color = 'blue'; b.devices[1].name = 'Edge';
+    ok('moving, recolouring and renaming leave a level\'s signature alone', SF.signature(a) === SF.signature(b));
+    b.lans[2].sizes = [24];
+    ok('a prefix choice changes it', SF.signature(a) !== SF.signature(b));
+
+    lines.push('-- crowded LANs');
+    s = basic();
+    lan(s, 'LAN1').sizes = [26, 27, 28, 29];
+    s.devices.push({ id: 'R3', type: 'router', name: 'R3', x: 600, y: 490, ifaces: [{ name: 'eth0', lan: 'LAN1' }, { name: 'eth1', lan: 'LAN3' }] });
+    s.devices.push({ id: 'PC3', type: 'client', name: 'PC3', x: 650, y: 600, color: 'blue', ifaces: [{ name: 'eth0', lan: 'LAN3' }] });
+    s.devices.push({ id: 'PC4', type: 'client', name: 'PC4', x: 700, y: 600, color: 'blue', ifaces: [{ name: 'eth0', lan: 'LAN2' }] });
+    s.lans.push({ id: 'LAN3', kind: 'lan', color: 'blue', box: [430, 640, 370, 155], info: [450, 750], sizes: [24, 25, 26] });
+    ok('two routers below R1 on one interconnect, two PCs on one LAN: no problems', !SF.check(s, 'practice', null).length, texts(SF.check(s, 'practice', null)).join(' | '));
+    var allDistinct = true, allRouted = true, gridOk = true;
+    for (var seed = 1; seed <= 30; seed++) {
+      var base = FP.gen.build({ kind: 'net', level: 20, opts: 0, seed: seed, code: 'FP1-K0' + seed }, s);
+      base.lans.forEach(function (l) {
+        var seen = {};
+        base.devices.forEach(function (d) { d.ifaces.forEach(function (f) { if (f.lan === l.id) { if (seen[f.ip]) allDistinct = false; seen[f.ip] = true; } }); });
+      });
+      var r = routed(base);
+      if (!(r.before < r.n && r.ok === r.n)) allRouted = false;
+      var gb = FP.gen.build({ kind: 'net', level: 20, opts: 1, seed: seed, code: 'FP1-K1' + seed }, s);
+      FP.model.load({ kind: 'net', level: 20, opts: 1, seed: seed, code: gb.code }, { base: gb });
+      gb.lans.forEach(function (l) { if (l.kind !== 'wan') { FP.model.setGrid(l.id, 'net', fmt(l.network) + '/' + l.prefix); FP.model.setGrid(l.id, 'gw', fmt(net.range(l).usableLast)); } });
+      var g = FP.model.effective(), ips = g.lanById.LAN1.members.map(function (m) { return g.devById[m.dev].ifaces.filter(function (f) { return f.name === m.ifc; })[0].ip; });
+      if (ips.length !== 3 || ips[0] === ips[1] || ips[1] === ips[2] || ips[0] === ips[2] || ips.indexOf(null) >= 0) gridOk = false;
+    }
+    ok('every address on each LAN is its own, on 30 seeds', allDistinct);
+    ok('and each network has failing paths before its answer and none after it', allRouted);
+    ok('in a Grid network the second router below the gateway gets an address of its own too', gridOk);
+    var eff = FP.model.effective(), star = eff.links.filter(function (k) { return k.lan === 'LAN1'; });
+    ok('a LAN of three is a star from its gateway', star.length === 2 && star.every(function (k) { return k.a === 'R1'; }), JSON.stringify(star));
+    ok('the sandbox saved nothing', localStorage.getItem('flightpath.progress') === null);
+
+    return builderPart();
+  }).then(function () { finish(); }, finish);
+
+  // ---- the builder in the page -------------------------------------------------------
+  function builderPart() {
+    lines.push('-- the builder at #edit');
+    var frame = document.getElementById('app');
+    frame.addEventListener('load', function () { frame.contentWindow.addEventListener('error', function (e) { errors.push(e.message); }); });
+    frame.src = '../index.html#edit';
+    return new Promise(function (resolve, reject) {
+      var tries = 0;
+      (function wait() {
+        var w = frame.contentWindow, d = frame.contentDocument;
+        if (w && w.FlightPath && w.FlightPath.builder && w.FlightPath.builder.shown() && d.querySelector('#layer-labels g.dev-label')) return resolve();
+        if (++tries > 120) return reject(new Error('the builder never came up'));
+        setTimeout(wait, 50);
+      })();
+    }).then(function () {
+      var w = frame.contentWindow, d = frame.contentDocument, B = w.FlightPath.builder, $ = function (id) { return d.getElementById(id); };
+      function S() { return B.state(); }
+      function cur() { var st = S(); return st.data[st.cur.kind][st.cur.i]; }
+      function center(el) { var r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
+      function pe(type, target, x, y) {
+        target.dispatchEvent(new w.PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y }));
+      }
+      function dragEl(el, dx, dy) {
+        var c = center(el), svg = $('canvas');
+        pe('pointerdown', el, c.x, c.y);
+        for (var i = 1; i <= 4; i++) pe('pointermove', svg, c.x + dx * i / 4, c.y + dy * i / 4);
+        pe('pointerup', svg, c.x + dx, c.y + dy);
+      }
+      function clickAt(el, x, y) { pe('pointerdown', el, x, y); pe('pointerup', $('canvas'), x, y); }
+      function clickEl(el) { var c = center(el); clickAt(el, c.x, c.y); }
+      function devEl(id) { return d.querySelector('#layer-devices .dev[data-id="' + id + '"]'); }
+      function lanText(id, cls) { return d.querySelector('#layer-lans .lan[data-lan="' + id + '"] .' + cls); }
+      function k() { return w.FlightPath.builder.state(); }
+
+      ok('it takes the page over: its toolbar, tools and panel, none of the student\'s', w.document.body.classList.contains('editing') &&
+         w.getComputedStyle($('toolbar')).display === 'none' && !$('b-panel').classList.contains('hidden') && !$('b-tools').classList.contains('hidden'));
+      ok('the picker lists every practice level and exercise in the file', d.querySelectorAll('#b-pick option').length === FP.SCENARIOS.practice.length + FP.SCENARIOS.exercises.length);
+      var sh = B.shown();
+      ok('L1 is previewed with real numbers and routed by its answer', sh.base && sh.answer && sh.answer.after.every(function (g) { return g.ok; }) &&
+         /Routed by its answer/.test($('b-checks').textContent));
+      ok('and it matches the file', /Matches the file/.test($('b-changes').textContent));
+
+      var r2 = dev(cur(), 'R2'), x0 = r2.x, y0 = r2.y;
+      dragEl(devEl('R2'), 60, 30);
+      ok('dragging R2 moves it in the scenario, on the 5 px grid', dev(cur(), 'R2').x !== x0 && dev(cur(), 'R2').x % 5 === 0 && dev(cur(), 'R2').y % 5 === 0);
+      ok('one change to download now', /^1 change/.test($('b-changes').textContent), $('b-changes').textContent);
+      B.act('undo');
+      ok('Undo puts it back', dev(cur(), 'R2').x === x0 && dev(cur(), 'R2').y === y0 && /Matches/.test($('b-changes').textContent));
+      B.act('redo');
+      ok('Redo moves it again', dev(cur(), 'R2').x !== x0);
+      B.act('undo');
+
+      dragEl(d.querySelector('#layer-labels .dev-label[data-id="R2"]'), -40, 20);
+      var na = dev(cur(), 'R2').nameAt;
+      ok('dragging a name sets its spot from the icon', na && na.length === 3, JSON.stringify(na));
+      var lbl = d.querySelector('#layer-labels .dev-label[data-id="R2"]');
+      ok('and the drawing puts it there', +lbl.getAttribute('data-lx') === na[0] && +lbl.getAttribute('data-ly') === na[1]);
+      dragEl(d.querySelector('#layer-labels .if-label[data-id="R2"][data-if="eth5"] text'), 30, 0);
+      var port = dev(cur(), 'R2').ifaces.filter(function (f) { return f.name === 'eth5'; })[0];
+      ok('dragging a port label sets labelAt', port.labelAt && port.labelAt.length === 3);
+      dragEl(lanText('LAN3', 'lan-name'), -50, 10);
+      ok('dragging a LAN name sets its spot in the box', lan(cur(), 'LAN3').nameAt && lan(cur(), 'LAN3').nameAt.length === 3);
+      var info0 = lan(cur(), 'LAN3').info.slice();
+      dragEl(lanText('LAN3', 'lan-info'), 0, -20);
+      ok('dragging the Network Number lines moves them', lan(cur(), 'LAN3').info[1] !== info0[1]);
+      var box0 = lan(cur(), 'LAN3').box.slice(), pc0 = { x: dev(cur(), 'PC3').x, y: dev(cur(), 'PC3').y }, inf1 = lan(cur(), 'LAN3').info.slice();
+      dragEl(d.querySelector('#layer-lans .lan[data-lan="LAN3"] .lan-box'), 40, 40);
+      var bx = lan(cur(), 'LAN3').box, mx = bx[0] - box0[0], my = bx[1] - box0[1];
+      ok('dragging the box moves it, its numbers and the PC inside it together', mx !== 0 && my !== 0 && dev(cur(), 'PC3').x === pc0.x + mx &&
+         dev(cur(), 'PC3').y === pc0.y + my && lan(cur(), 'LAN3').info[0] === inf1[0] + mx, JSON.stringify([mx, my]));
+      ok('selecting it shows its corner handles', d.querySelectorAll('#layer-edit [data-corner]').length === 4 && /LAN3/.test($('b-props').querySelector('h3').textContent));
+      var w0 = bx[2];
+      dragEl(d.querySelector('#layer-edit [data-corner="br"]'), 60, 0);
+      ok('a corner resizes it', lan(cur(), 'LAN3').box[2] > w0 && lan(cur(), 'LAN3').box[0] === bx[0]);
+      ok('none of that moves its codes: no warning', !B.shown().probs.length, texts(B.shown().probs).join(' | '));
+
+      lines.push('-- name position and text style (A4), ENE\'s pickers');
+      clickEl(devEl('R2'));
+      ok('a router shows the name position picker, nine cells and Automatic, and the Font and Size pickers',
+         $('b-props').querySelectorAll('.b-posgrid [data-npos]').length === 9 && !!$('b-props').querySelector('[data-nauto]') &&
+         $('b-props').querySelectorAll('[data-font]').length === 3 && $('b-props').querySelectorAll('[data-fsize]').length === 7);
+      $('b-props').querySelector('[data-npos="left"]').click();
+      var lb = d.querySelector('#layer-labels .dev-label[data-id="R2"]');
+      ok('Left puts the name at the icon\'s left and drops the dragged spot', dev(cur(), 'R2').namePos === 'left' && !dev(cur(), 'R2').nameAt &&
+         lb.getAttribute('data-anchor') === 'end' && +lb.getAttribute('data-lx') < 0);
+      $('b-props').querySelector('[data-font="serif"]').click();
+      $('b-props').querySelector('[data-fsize="24"]').click();
+      var nt = d.querySelector('#layer-labels .dev-label[data-id="R2"] text');
+      ok('Serif and 24 restyle the name', dev(cur(), 'R2').fontFamily === 'serif' && dev(cur(), 'R2').fontSize === 24 &&
+         /Georgia/.test(nt.getAttribute('style')) && /font-size:24px/.test(nt.getAttribute('style')), nt.getAttribute('style'));
+      $('b-props').querySelector('[data-fsize="17"]').click();
+      $('b-props').querySelector('[data-font="sans"]').click();
+      ok('Sans and 17, the defaults, leave nothing behind', !('fontSize' in dev(cur(), 'R2')) && !('fontFamily' in dev(cur(), 'R2')) &&
+         !d.querySelector('#layer-labels .dev-label[data-id="R2"] text').getAttribute('style'));
+      $('b-props').querySelector('[data-nauto]').click();
+      ok('Automatic puts it back where nothing covers it', !dev(cur(), 'R2').namePos && !dev(cur(), 'R2').nameAt);
+      clickEl(d.querySelector('#layer-lans .lan[data-lan="LAN3"] .lan-box'));
+      $('b-props').querySelector('[data-npos="bottom-left"]').click();
+      var l3 = lan(cur(), 'LAN3'), ln = d.querySelector('#layer-lans .lan[data-lan="LAN3"] .lan-name');
+      ok('a LAN\'s name goes to the bottom left of its box', l3.namePos === 'bottom-left' && !l3.nameAt &&
+         +ln.getAttribute('x') === l3.box[0] + 14 && +ln.getAttribute('y') === l3.box[1] + l3.box[3] - 12, [ln.getAttribute('x'), ln.getAttribute('y'), JSON.stringify(l3.box)].join());
+      dragEl(d.querySelector('#layer-edit [data-corner="br"]'), 60, 40);
+      ln = d.querySelector('#layer-lans .lan[data-lan="LAN3"] .lan-name');
+      ok('and stays in that corner when the box is resized', +ln.getAttribute('y') === lan(cur(), 'LAN3').box[1] + lan(cur(), 'LAN3').box[3] - 12);
+      $('b-props').querySelector('[data-font="mono"]').click();
+      ok('Mono restyles the LAN\'s name, and its numbers keep their own style', /Consolas/.test(d.querySelector('#layer-lans .lan[data-lan="LAN3"] .lan-name').getAttribute('style') || '') &&
+         !d.querySelector('#layer-lans .lan[data-lan="LAN3"] .lan-info').getAttribute('style'));
+      var t4 = B.act('text');
+      ok('and the file carries both', /"namePos":"bottom-left"/.test(t4) && /"fontFamily":"mono"/.test(t4));
+
+      lines.push('-- the numbers text (A6)');
+      d.querySelector('#layer-lans .lan[data-lan="LAN3"] .lan-info').dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true }));
+      var ta = $('b-props').querySelector('[data-f="infoLines"]');
+      ok('double-clicking the numbers goes to their text', !!ta && d.activeElement === ta);
+      ok('it reads as the drawn levels\' lines, with fields, and twelve field chips (two of them IPv6)', ta.value === 'Network Number: {cidr}\nUsable: {first} to {last}' &&
+         $('b-props').querySelectorAll('[data-field]').length === 12, ta.value);
+      ta.value = 'Net {cidr}\nBroadcast {broadcast}\nGateway {gateway}';
+      ta.dispatchEvent(new w.Event('change', { bubbles: true }));
+      var nl3 = B.shown().nw.lanById.LAN3, rg3 = net.range({ network: nl3.network, prefix: nl3.prefix });
+      var infos = Array.prototype.map.call(d.querySelectorAll('#layer-lans .lan[data-lan="LAN3"] .lan-info'), function (x) { return x.textContent; }).join('|');
+      ok('typed lines fill in with the network\'s numbers', lan(cur(), 'LAN3').infoLines.length === 3 &&
+         infos === 'Net ' + fmt(nl3.network) + '/' + nl3.prefix + '|Broadcast ' + fmt(rg3.last) + '|Gateway ' + fmt(rg3.usableLast), infos);
+      ta = $('b-props').querySelector('[data-f="infoLines"]');
+      ta.selectionStart = ta.selectionEnd = ta.value.length;
+      $('b-props').querySelector('[data-field="mask"]').click();
+      ok('a field chip goes in at the caret', /\{mask\}$/.test(lan(cur(), 'LAN3').infoLines.join('\n')), JSON.stringify(lan(cur(), 'LAN3').infoLines));
+      $('b-props').querySelector('[data-ibold]').click();
+      $('b-props').querySelector('[data-iitalic]').click();
+      $('b-props').querySelector('[data-isize="20"]').click();
+      $('b-props').querySelector('[data-ialign="center"]').click();
+      $('b-props').querySelector('[data-ifont="serif"]').click();
+      var li = d.querySelector('#layer-lans .lan[data-lan="LAN3"] .lan-info'), sty = li.getAttribute('style') || '';
+      ok('Bold, Italic, 20, Center and Serif restyle the numbers', /font-weight:bold/.test(sty) && /italic/.test(sty) && /font-size:20px/.test(sty) &&
+         /Georgia/.test(sty) && li.getAttribute('text-anchor') === 'middle', sty);
+      ok('and the file carries the text and the style', /"infoLines":\["Net \{cidr\}"/.test(B.act('text')) && /"infoBold":true/.test(B.act('text')));
+      ta = $('b-props').querySelector('[data-f="infoLines"]');
+      ta.value = 'Net {nope}';
+      ta.dispatchEvent(new w.Event('change', { bubbles: true }));
+      ok('a field it does not know is refused, by name', B.shown().probs.some(function (x) { return /\{nope\}/.test(x.text); }));
+      B.act('undo');
+      clickEl(d.querySelector('#layer-lans .lan[data-lan="LAN3"] .lan-box'));
+      $('b-props').querySelector('[data-act="info-reset"]').click();
+      ok('Put the Numbers Back drops the text and the style', !lan(cur(), 'LAN3').infoLines && !lan(cur(), 'LAN3').infoBold &&
+         !d.querySelector('#layer-lans .lan[data-lan="LAN3"] .lan-info').getAttribute('style'));
+      B.act('restart');
+      ok('Start Over from the File drops it all', /Matches/.test($('b-changes').textContent));
+
+      lines.push('-- a new scenario');
+      B.act('new-practice');
+      ok('New Practice starts the first free level (L' + NEW + ') with the cloud, the WAN and R1', cur().id === NEW && cur().devices.length === 2 && S().cur.kind === 'practice');
+      ok('and the check says what it lacks', B.shown().probs.some(function (x) { return /no PCs/.test(x.text); }));
+      var svg = $('canvas'), bg = d.querySelector('.grid-bg'), vr = svg.getBoundingClientRect();
+      function at(wx, wy) { var v = S().view; return { x: vr.left + v.tx + wx * v.k, y: vr.top + v.ty + wy * v.k }; }
+      B.act('tool', 'lan');
+      var p = at(430, 330); clickAt(bg, p.x, p.y);
+      ok('+ LAN draws LAN1', !!lan(cur(), 'LAN1'), JSON.stringify(cur().lans.map(function (l) { return l.id; })));
+      B.act('tool', 'wire');
+      clickEl(devEl('R1'));
+      clickEl(d.querySelector('#layer-lans .lan[data-lan="LAN1"] .lan-box'));
+      ok('Wire, R1, LAN1: R1 is LAN1\'s gateway on eth1', role(cur(), 'R1', 'LAN1') === 'gw' && dev(cur(), 'R1').ifaces[1].name === 'eth1');
+      B.act('tool', 'pc');
+      p = at(660, 420); clickAt(d.querySelector('#layer-lans .lan[data-lan="LAN1"] .lan-box'), p.x, p.y);
+      ok('+ PC inside LAN1 makes PC1, wired to it in its colour', dev(cur(), 'PC1') && dev(cur(), 'PC1').ifaces[0].lan === 'LAN1');
+      ok('the check passes and it routes', !B.shown().probs.filter(function (x) { return x.level === 'error'; }).length && B.shown().answer &&
+         B.shown().answer.after.every(function (g) { return g.ok; }), texts(B.shown().probs).join(' | '));
+      B.act('tool', 'lan'); p = at(430, 560); clickAt(bg, p.x, p.y);
+      B.act('tool', 'router'); p = at(400, 520); clickAt(bg, p.x, p.y);
+      ok('+ Router makes R2 and goes straight to wiring it', !!dev(cur(), 'R2') && S().tool === 'wire' && S().wireFrom === 'R2');
+      clickEl(d.querySelector('#layer-lans .lan[data-lan="LAN1"] .lan-box'));
+      B.act('tool', 'wire'); clickEl(devEl('R2')); clickEl(d.querySelector('#layer-lans .lan[data-lan="LAN2"] .lan-box'));
+      B.act('tool', 'pc'); p = at(660, 640); clickAt(d.querySelector('#layer-lans .lan[data-lan="LAN2"] .lan-box'), p.x, p.y);
+      B.act('tool', 'select');
+      var ans = B.shown().answer;
+      ok('a second router and LAN: R2 hangs below R1 on LAN1, which stays a LAN (PC1 is on it)', role(cur(), 'R2', 'LAN1') === 'peer' && lan(cur(), 'LAN1').kind === 'lan',
+         JSON.stringify(cur().lans.map(function (l) { return l.id + ':' + l.kind; })));
+      ok('its answer is R1\'s route to LAN2 via R2, and every path works with it', ans && ans.sol.R1.length === 1 && ans.before.some(function (g) { return !g.ok; }) &&
+         ans.after.every(function (g) { return g.ok; }), ans ? JSON.stringify(ans.sol) : 'no answer');
+
+      lines.push('-- the panel');
+      clickEl(d.querySelector('#layer-lans .lan[data-lan="LAN2"] .lan-box'));
+      var nameIn = $('b-props').querySelector('[data-f="lan-id"]');
+      nameIn.value = 'Office'; nameIn.dispatchEvent(new w.Event('change', { bubbles: true }));
+      ok('renaming a LAN renames every port wired to it', !!lan(cur(), 'Office') && dev(cur(), 'R2').ifaces.some(function (f) { return f.lan === 'Office'; }) &&
+         dev(cur(), 'PC2').ifaces[0].lan === 'Office');
+      $('b-props').querySelector('[data-size="26"]').click();
+      ok('a prefix chip toggles a choice', lan(cur(), 'Office').sizes.join() === '24,25');
+      clickAt(bg, at(1200, 900).x, at(1200, 900).y);
+      var lv = $('b-props').querySelector('[data-f="id"]');
+      lv.value = '6'; lv.dispatchEvent(new w.Event('change', { bubbles: true }));
+      ok('level 6 is refused: it is a generated size', B.shown().probs.some(function (x) { return /level number/.test(x.text); }));
+      lv = $('b-props').querySelector('[data-f="id"]'); lv.value = '9'; lv.dispatchEvent(new w.Event('change', { bubbles: true }));
+      ok('so is 9: the Star topology has it', B.shown().probs.some(function (x) { return /Another practice scenario is L9/.test(x.text); }));
+      lv = $('b-props').querySelector('[data-f="id"]'); lv.value = String(NEW); lv.dispatchEvent(new w.Event('change', { bubbles: true }));
+      var nm = $('b-props').querySelector('[data-f="short"]'); nm.value = 'L' + NEW + ' Two Routers'; nm.dispatchEvent(new w.Event('change', { bubbles: true }));
+
+      lines.push('-- the file out, and Try It');
+      var text = B.act('download');
+      ok('Download writes the whole file, the new level in it', typeof text === 'string' && text.indexOf('"id": ' + NEW + ',') >= 0 && text.indexOf('L' + NEW + ' Two Routers') >= 0);
+      var box = {}; (new Function('window', text))(box);
+      ok('and it loads as a scenarios file: one more practice level, four exercises', box.FlightPath.SCENARIOS.practice.length === FP.SCENARIOS.practice.length + 1 && box.FlightPath.SCENARIOS.exercises.length === 4);
+      ok('with the rest of the file unchanged', SF.serialize({ practice: box.FlightPath.SCENARIOS.practice.slice(0, FP.SCENARIOS.practice.length), exercises: box.FlightPath.SCENARIOS.exercises }) ===
+         SF.serialize({ practice: FP.SCENARIOS.practice, exercises: FP.SCENARIOS.exercises }));
+      ok('the panel says where to put it', /src folder/.test($('b-props').textContent));
+      var opened = null; w.open = function (u) { opened = u; return null; };
+      var url = B.act('try');
+      ok('Try It opens FlightPath at ?try on this scenario', opened === url && url.indexOf('?try#FP1-' + NEWC) >= 0, url);
+      return new Promise(function (resolve) {
+        var f2 = d.createElement('iframe'); f2.style.width = '900px'; f2.style.height = '600px';
+        document.body.appendChild(f2);
+        f2.src = '../index.html?try#FP1-' + NEWC + '0000ABC';
+        var n = 0;
+        (function wait() {
+          var w2 = f2.contentWindow;
+          if (w2 && w2.FlightPath && w2.FlightPath.model && w2.FlightPath.model.base()) {
+            var F2 = w2.FlightPath;
+            ok('there FlightPath reads the draft: the new level opens, and a banner says so', F2.levels.trying && F2.levels.get(NEW) && F2.model.base().level === NEW &&
+               /Scenario Builder's draft/.test(f2.contentDocument.getElementById('banner').textContent));
+            document.body.removeChild(f2);
+            return resolve();
+          }
+          if (++n > 100) { ok('the ?try page booted', false); return resolve(); }
+          setTimeout(wait, 50);
+        })();
+      }).then(function () {
+        lines.push('-- an exercise');
+        B.act('new-exercise');
+        ok('New Exercise starts FPX-5 with VyOS-1', cur().n === 5 && dev(cur(), 'R1').name === 'VyOS-1' && S().cur.kind === 'exercises');
+        ok('its WAN needs a network', B.shown().probs.some(function (x) { return /WAN needs its network/.test(x.text); }));
+        B.act('delete-scen');
+        ok('Delete asks twice', S().data.exercises.length === 5 && /for Good/.test($('b-props').textContent));
+        B.act('delete-scen');
+        ok('then the exercise is gone', S().data.exercises.length === 4);
+        B.act('restart');
+        ok('Start Over from the File: back to the file', /Matches/.test($('b-changes').textContent) && S().data.practice.length === FP.SCENARIOS.practice.length);
+        ok('the draft is kept in this browser, under flightpath.builder', !!localStorage.getItem(B.KEY));
+        ok('no script errors in the page', !errors.length, errors.join(' | '));
+      });
+    });
+  }
+})();
+</script>
+</body></html>

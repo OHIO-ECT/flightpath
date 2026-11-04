@@ -1,0 +1,127 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>S3 handout exercises</title></head>
+<body>
+<pre id="out">running...</pre>
+<script src="../src/rng.js"></script>
+<script src="../src/net.js"></script>
+<script src="../src/scenarios.js"></script>
+<script src="../src/levels.js"></script>
+<script src="../src/codes.js"></script>
+<script src="../src/gen.js"></script>
+<script src="../src/engine.js"></script>
+<script src="../src/model.js"></script>
+<script>
+// S3: the routing exercises handout as fixed networks. Every number the
+// handout prints, the interface names and router names, the routes its
+// answer tables ask for, and that those routes (or a summary) make every
+// path work.
+window.addEventListener('DOMContentLoaded', function () {
+  var lines = [], pass = 0, fail = 0;
+  function ok(label, cond, detail) {
+    if (cond) { pass++; lines.push('PASS ' + label); }
+    else { fail++; lines.push('FAIL ' + label + (detail ? ' :: ' + detail : '')); }
+  }
+  function done() {
+    localStorage.removeItem(FP.model.KEY);
+    document.getElementById('out').textContent = lines.join('\n') + '\n\n' +
+      (fail === 0 ? 'ALL ' + pass + ' PASS' : fail + ' FAILED, ' + pass + ' passed');
+    document.title = (fail === 0 ? 'PASS ' : 'FAIL ') + (fail === 0 ? pass : fail);
+  }
+  var FP = window.FlightPath, net = FP.net, fmt = net.formatAddr, M = FP.model;
+  function cidr(n, p) { return fmt(n) + '/' + p; }
+  function load(n) { M.load(FP.codes.decode('FPX-' + n)); return M.effective(); }
+  function lanNet(nw, id) { var l = nw.lanById[id]; return cidr(l.network, l.prefix); }
+  function ifc(nw, dev, name) { var o = null; nw.devById[dev].ifaces.forEach(function (f) { if (f.name === name) o = f; }); return o; }
+  function addr(nw, dev, name) { var f = ifc(nw, dev, name); return f ? fmt(f.ip) : null; }
+  function defVia(nw, dev) { var r = nw.devById[dev].routes.filter(function (x) { return x.prefix === 0; })[0]; return r ? fmt(r.via) : null; }
+  function answer() {
+    var sol = FP.gen.solution(M.base()), out = {};
+    Object.keys(sol).forEach(function (rid) { out[rid] = sol[rid].map(function (r) { return cidr(r.network, r.prefix) + ' via ' + fmt(r.via); }).sort(); });
+    return out;
+  }
+  function addAll(routes) { Object.keys(routes).forEach(function (rid) { routes[rid].forEach(function (r) { M.addRoute(rid, r[0], r[1]); }); }); }
+  function allOk() { return FP.engine.goals(M.effective()).every(function (g) { return g.ok; }); }
+  function failing() { return FP.engine.goals(M.effective()).filter(function (g) { return !g.ok; }).map(function (g) { return g.label + ' ' + g.status; }).join(', '); }
+
+  try {
+    localStorage.removeItem(M.KEY);
+    lines.push('-- codes');
+    var d = FP.codes.decode('fpx-2');
+    ok('FPX codes decode, case and all', d.kind === 'fixed' && d.scenario === 2 && d.code === 'FPX-2');
+    ok('a link ending in an FPX code decodes', FP.codes.decode('https://www.its.ohio.edu/tools/flightpath/#FPX-3').scenario === 3);
+    ok('an exercise the handout does not have is refused', !!FP.codes.decode('FPX-9').error && !!FP.codes.decode('FPX-0').error);
+    ok('four exercises, numbered as the handout numbers them', FP.levels.exercises.map(function (e) { return e.n; }).join() === '1,2,3,4');
+
+    var EX = {
+      1: { lans: { WAN: '132.235.205.0/25', LAN1: '172.159.169.128/25', LAN4: '172.159.170.0/26', LAN2: '172.159.168.0/24', LAN3: '172.159.169.0/25' },
+           isp: '132.235.205.126', edge: '132.235.205.4', block: '172.159.168.0/22', priv: false,
+           ports: { R1: ['eth0', 'eth6', 'eth1'], R2: ['eth0', 'eth4', 'eth5'] },
+           answer: { R1: ['172.159.168.0/24 via 172.159.170.1', '172.159.169.0/25 via 172.159.170.1'], R2: [] },
+           defaults: { R1: '132.235.205.126', R2: '172.159.170.62' },
+           summary: { R1: [['172.159.168.0/23', '172.159.170.1']] } },
+      2: { lans: { WAN: '180.111.249.168/30', LAN1: '192.168.28.0/24', LAN2: '192.168.29.0/24', LAN4: '192.168.31.0/24', LAN3: '192.168.30.0/24' },
+           isp: '180.111.249.170', edge: '180.111.249.169', block: '192.168.28.0/22', priv: true,
+           ports: { R1: ['eth0', 'eth6', 'eth1'], R2: ['eth0', 'eth5', 'eth7'] },
+           answer: { R1: ['192.168.30.0/24 via 192.168.29.1', '192.168.31.0/24 via 192.168.29.1'], R2: [] },
+           defaults: { R1: '180.111.249.170', R2: '192.168.29.254' },
+           summary: { R1: [['192.168.30.0/23', '192.168.29.1']] } },
+      3: { lans: { WAN: '157.152.45.92/30', LAN1: '172.4.121.0/24', LAN5: '172.4.125.0/24', LAN2: '172.4.122.0/24', LAN4: '172.4.67.0/24', LAN3: '172.4.66.0/24' },
+           isp: '157.152.45.94', edge: '157.152.45.93', block: '172.4.64.0/18', priv: false,
+           ports: { R1: ['eth0', 'eth6', 'eth4', 'eth1'], R2: ['eth0', 'eth5', 'eth7'] },
+           answer: { R1: ['172.4.66.0/24 via 172.4.122.1', '172.4.67.0/24 via 172.4.122.1'], R2: [] },
+           defaults: { R1: '157.152.45.94', R2: '172.4.122.254' },
+           summary: { R1: [['172.4.66.0/23', '172.4.122.1']] } },
+      4: { lans: { WAN: '145.50.150.172/30', LAN1: '10.76.1.0/24', LAN2: '10.76.2.0/24', LAN4: '10.76.4.0/24', LAN3: '10.76.5.0/24', LAN5: '10.76.6.0/24', LAN6: '10.76.7.0/24' },
+           isp: '145.50.150.174', edge: '145.50.150.173', block: '10.76.0.0/21', priv: true,
+           ports: { R1: ['eth0', 'eth6', 'eth1'], R2: ['eth0', 'eth5', 'eth7', 'eth2'], R3: ['eth0', 'eth4'] },
+           answer: { R1: ['10.76.4.0/24 via 10.76.2.1', '10.76.5.0/24 via 10.76.2.1', '10.76.6.0/24 via 10.76.2.1', '10.76.7.0/24 via 10.76.2.1'],
+                     R2: ['10.76.7.0/24 via 10.76.6.1'], R3: [] },
+           defaults: { R1: '145.50.150.174', R2: '10.76.2.254', R3: '10.76.6.254' },
+           summary: { R1: [['10.76.4.0/22', '10.76.2.1']], R2: [['10.76.7.0/24', '10.76.6.1']] } }
+    };
+
+    [1, 2, 3, 4].forEach(function (n) {
+      var e = EX[n], nw = load(n);
+      lines.push('-- Exercise ' + n);
+      var lanBad = Object.keys(e.lans).filter(function (id) { return lanNet(nw, id) !== e.lans[id]; });
+      ok('every network as the handout prints it', lanBad.length === 0 && nw.lans.length === Object.keys(e.lans).length,
+         lanBad.map(function (id) { return id + ' ' + lanNet(nw, id); }).join(', '));
+      ok('the ISP and the edge router on the WAN: ' + e.isp + ' and ' + e.edge, fmt(nw.devById.NET.ifaces[0].ip) === e.isp && addr(nw, 'R1', 'eth0') === e.edge);
+      // The names are the author's (Exercise 1's routers are R1 and R2 since 2026-11-03); the ports are the handout's.
+      var names = Object.keys(e.ports).every(function (rid) {
+        return nw.devById[rid].ifaces.map(function (f) { return f.name; }).join() === e.ports[rid].join();
+      });
+      ok('the routers have the handout\'s ports', names);
+      ok('its block holds every inside network, and private is ' + e.priv, cidr(M.base().block.network, M.base().block.prefix) === e.block && M.base().private === e.priv,
+         cidr(M.base().block.network, M.base().block.prefix));
+      ok('a fixed network for everyone: the code is FPX-' + n + ', no grid, no level', M.code() === 'FPX-' + n && !M.gridMode() && M.base().level === null && M.base().fixed === n);
+      var dv = Object.keys(e.defaults).filter(function (rid) { return defVia(nw, rid) !== e.defaults[rid]; });
+      ok('each router\'s default route points up the tree', dv.length === 0, dv.map(function (r) { return r + ' ' + defVia(nw, r); }).join(', '));
+      var a = answer(), want = e.answer;
+      ok('the answer is the routes the worksheet asks for', Object.keys(want).every(function (rid) { return JSON.stringify(a[rid] || []) === JSON.stringify(want[rid].slice().sort()); }),
+         JSON.stringify(a));
+      ok('without them, some paths fail', !allOk());
+      var sol = FP.gen.solution(M.base()), adds = {};
+      Object.keys(sol).forEach(function (rid) { adds[rid] = sol[rid].map(function (r) { return [cidr(r.network, r.prefix), fmt(r.via)]; }); });
+      addAll(adds);
+      ok('with them, every path works', allOk(), failing());
+      M.resetAll();
+      addAll(e.summary);
+      ok('a summary route works as well', allOk(), failing());
+      var g = M.ipGrid();
+      ok('the IP Grid lists just its LANs, no spare rows', g.fixed && g.rows.length === Object.keys(e.lans).length - 1 && g.rows.every(function (r) { return r.used; }));
+      M.resetAll();
+    });
+
+    lines.push('-- saving');
+    load(1);
+    M.addRoute('R1', '172.159.168.0/24', '172.159.170.1');
+    load(2);
+    load(1);
+    ok('routes are saved per exercise', M.routes('R1').some(function (r) { return r.prefix === 24; }));
+    M.resetAll();
+  } catch (e) { fail++; lines.push('THREW ' + (e && e.stack || e)); }
+  done();
+});
+</script>
+</body></html>

@@ -1,0 +1,163 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>F3 the terminals</title>
+<style>body { font-family: Consolas, monospace; padding: 16px; } pre { white-space: pre-wrap; } #hosts { display: none; }</style>
+</head>
+<body>
+<h2>F3: the PC and router terminals</h2>
+<p>A PC answers like Linux (ping, traceroute, ip a, ip route, nslookup); a router answers like
+VyOS, including configure, set protocols static route, commit, compare and exit, so the
+commands on the exercise answer sheets work as typed. Output lines are checked as text.</p>
+<div id="hosts"></div>
+<pre id="out">running...</pre>
+<script>window.__skipAppInit = true;</script>
+<script src="../src/rng.js"></script>
+<script src="../src/net.js"></script>
+<script src="../src/scenarios.js"></script>
+<script src="../src/levels.js"></script>
+<script src="../src/codes.js"></script>
+<script src="../src/gen.js"></script>
+<script src="../src/engine.js"></script>
+<script src="../src/model.js"></script>
+<script src="../src/show.js"></script>
+<script src="../src/term.js"></script>
+<script>
+window.addEventListener('DOMContentLoaded', function () {
+  var lines = [], pass = 0, fail = 0;
+  function ok(label, cond, detail) {
+    if (cond) { pass++; lines.push('PASS ' + label); }
+    else { fail++; lines.push('FAIL ' + label + (detail ? ' :: ' + String(detail).slice(-400) : '')); }
+  }
+  function done() {
+    localStorage.removeItem(FP.model.KEY);
+    document.getElementById('out').textContent = lines.join('\n') + '\n\n' +
+      (fail === 0 ? 'ALL ' + pass + ' PASS' : fail + ' FAILED, ' + pass + ' passed');
+    document.title = (fail === 0 ? 'PASS ' : 'FAIL ') + (fail === 0 ? pass : fail);
+  }
+  var FP = window.FlightPath, net = FP.net, fmt = net.formatAddr;
+  // The hooks record each packet's meta, which a sniffer reads.
+  var metas = [];
+  var hooks = {
+    animatePing: function (n, res, j, meta) { metas.push(meta || {}); return Promise.resolve(); },
+    animateTrace: function (n, h, j, meta) { metas.push(meta || {}); return Promise.resolve(); }
+  };
+  function term(id) {
+    var h = document.createElement('div');
+    document.getElementById('hosts').appendChild(h);
+    return FP.term.create(h, id, hooks);
+  }
+  function after(t, before) { return t.text().slice(before); }
+
+  localStorage.removeItem(FP.model.KEY);
+  FP.model.load(FP.codes.decode(FP.codes.encode({ level: 1, opts: 0, seed: 42 })));
+  var nw = FP.model.effective();
+  var lan3 = nw.lanById.LAN3, lan3s = fmt(lan3.network) + '/' + lan3.prefix;
+  var r2e0 = nw.devById.R2.ifaces[0].ip, r1e1 = nw.devById.R1.ifaces[1].ip;
+  var pc = term('PC3'), r1 = term('R1'), r2 = term('R2');
+  var pcIp = nw.devById.PC3.ifaces[0].ip;
+  var t0;
+
+  Promise.resolve().then(function () {
+    lines.push('-- a PC');
+    t0 = pc.text().length; pc.run('help');
+    ok('help lists ping and traceroute', /ping <address or name>/.test(after(pc, t0)) && /traceroute/.test(after(pc, t0)));
+    t0 = pc.text().length; pc.run('ip a');
+    ok('ip a shows the DHCP address with its broadcast', after(pc, t0).indexOf('inet ' + fmt(pcIp) + '/' + lan3.prefix + ' brd ') >= 0, after(pc, t0));
+    t0 = pc.text().length; pc.run('ip route');
+    ok('ip route shows the default route via the gateway (R2 eth5)', after(pc, t0).indexOf('default via ' + fmt(nw.devById.R2.ifaces[1].ip) + ' dev eth0') >= 0, after(pc, t0));
+    t0 = pc.text().length; pc.run('cat /etc/resolv.conf');
+    ok('resolv.conf names 8.8.8.8', /nameserver 8\.8\.8\.8/.test(after(pc, t0)));
+    t0 = pc.text().length;
+    return pc.run('dig google.com');
+  }).then(function () {
+    ok('dig before the route: no servers could be reached', /no servers could be reached/.test(after(pc, t0)), after(pc, t0));
+    ok('the lookup sends a DNS query over the wires (meta proto DNS)', metas.some(function (m) { return m.proto === 'DNS' && m.name === 'google.com'; }), JSON.stringify(metas));
+    t0 = pc.text().length; pc.run('frobnicate');
+    ok('an unknown command is not found', /frobnicate: command not found/.test(after(pc, t0)));
+    t0 = pc.text().length; pc.run('ping');
+    ok('ping with no address says so', /Destination address required/.test(after(pc, t0)));
+    t0 = pc.text().length;
+    return pc.run('ping -c 2 8.8.8.8');
+  }).then(function () {
+    var o = after(pc, t0);
+    ok('ping 8.8.8.8 before the route: no replies, 100% packet loss', /2 packets transmitted, 0 received, 100% packet loss/.test(o) && !/64 bytes/.test(o), o);
+    ok('a blank line before the statistics, as Linux prints it', /\n \n--- 8\.8\.8\.8 ping statistics ---/.test(o) || /\n\s*\n--- 8\.8\.8\.8 ping statistics/.test(o), JSON.stringify(o.slice(-120)));
+
+    lines.push('-- a router, operational mode');
+    t0 = r1.text().length; r1.run('show ip route');
+    var o2 = after(r1, t0);
+    ok('show ip route: the codes legend, the default route and both connected networks',
+       /Codes: K - kernel route/.test(o2) && o2.indexOf('S>* 0.0.0.0/0 [1/0] via ') >= 0 && (o2.match(/C>\* /g) || []).length === 2, o2);
+    t0 = r1.text().length; r1.run('run show ip route');
+    ok('run show ip route works outside configure mode too', after(r1, t0).indexOf('S>* 0.0.0.0/0') >= 0);
+    t0 = r1.text().length; r1.run('set protocols static route ' + lan3s + ' next-hop ' + fmt(r2e0));
+    ok('set outside configure mode is refused, with the hint', /Invalid command: set/.test(after(r1, t0)) && /after: configure/.test(after(r1, t0)));
+    t0 = r1.text().length; r1.run('show interfaces');
+    ok('show interfaces lists eth0 and eth1 with their addresses', /eth0\s+\S+\/\d+\s+u\/u/.test(after(r1, t0)) && /eth1\s+\S+\/\d+\s+u\/u/.test(after(r1, t0)));
+
+    lines.push('-- configure mode');
+    r1.run('configure');
+    t0 = r1.text().length; r1.run('set protocols static route ' + fmt(lan3.network + 1) + '/' + lan3.prefix + ' next-hop ' + fmt(r2e0));
+    ok('a destination that is not a network number: Invalid value', /Invalid value: /.test(after(r1, t0)), after(r1, t0));
+    r1.run('set protocols static route ' + lan3s + ' next-hop ' + fmt(r2e0));
+    t0 = r1.text().length; r1.run('compare');
+    ok('compare shows the uncommitted route with a +', after(r1, t0).indexOf('+ set protocols static route ' + lan3s) >= 0, after(r1, t0));
+    ok('nothing is applied before commit', FP.model.routes('R1').length === 1);
+    t0 = r1.text().length; r1.run('exit');
+    ok('exit with uncommitted changes is refused', /Cannot exit: configuration modified/.test(after(r1, t0)));
+    r1.run('commit');
+    ok('commit applies the route to the model', FP.model.routes('R1').some(function (r) { return r.network === lan3.network && r.via === r2e0; }));
+    t0 = r1.text().length; r1.run('set protocols static route 0.0.0.0/0 next-hop 1.2.3.4'); r1.run('commit');
+    ok('a second default route is refused at commit, naming the fix', /already has a default route/.test(after(r1, t0)), after(r1, t0));
+    t0 = r1.text().length; r1.run('save');
+    ok('save answers as VyOS does', /Saving configuration to '\/config\/config.boot'/.test(after(r1, t0)) && /Done/.test(after(r1, t0)));
+    r1.run('exit');
+    t0 = r1.text().length; r1.run('show configuration commands');
+    ok('show configuration commands lists the route as a set command', after(r1, t0).indexOf('set protocols static route ' + lan3s + ' next-hop ' + fmt(r2e0)) >= 0, after(r1, t0));
+
+    lines.push('-- the PC again, now that R1 knows LAN3');
+    t0 = pc.text().length;
+    return pc.run('ping -c 2 google.com');
+  }).then(function () {
+    var o = after(pc, t0);
+    ok('each echo carries its meta (ICMP echo, seq 2)', metas.some(function (m) { return m.proto === 'ICMP' && m.type === 'echo' && m.seq === 2; }));
+    ok('ping google.com resolves and gets two replies', /PING google\.com \(142\.250\.191\.46\)/.test(o) && (o.match(/64 bytes from 142\.250\.191\.46: icmp_seq=\d ttl=118 time=/g) || []).length === 2 && /0% packet loss/.test(o), o);
+    t0 = pc.text().length;
+    return pc.run('traceroute 8.8.8.8');
+  }).then(function () {
+    var o = after(pc, t0);
+    ok('traceroute lists six hops ending at 8.8.8.8', /^ 6  8\.8\.8\.8 \(8\.8\.8\.8\)/m.test(o) && /^ 1  /m.test(o), o);
+    ok('each traceroute probe is UDP to port 33434 and up', metas.some(function (m) { return m.proto === 'UDP' && m.dport === 33434; }));
+    t0 = pc.text().length;
+    return pc.run('nslookup google.com');
+  }).then(function () {
+    ok('nslookup answers', /Address: 142\.250\.191\.46/.test(after(pc, t0)), after(pc, t0));
+
+    lines.push('-- what errors look like');
+    FP.model.setGateway('R2', '');
+    t0 = pc.text().length;
+    return pc.run('ping -c 1 8.8.8.8');
+  }).then(function () {
+    var o = after(pc, t0);
+    ok('R2 with no default route: From R2 icmp_seq=1 Destination Net Unreachable, counted as an error',
+       o.indexOf('From ' + fmt(nw.devById.R2.ifaces[1].ip) + ' icmp_seq=1 Destination Net Unreachable') >= 0 && /\+1 errors/.test(o), o);
+    FP.model.setGateway('R2', fmt(r1e1));
+    FP.model.addRoute('R2', '203.0.113.0/24', fmt(r1e1));
+    FP.model.addRoute('R1', '203.0.113.0/24', fmt(r2e0));
+    t0 = pc.text().length;
+    return pc.run('ping -c 1 203.0.113.9');
+  }).then(function () {
+    ok('a loop: Time to live exceeded', /Time to live exceeded/.test(after(pc, t0)), after(pc, t0));
+    t0 = r2.text().length;
+    r2.run('configure'); r2.run('delete protocols static route 203.0.113.0/24'); r2.run('commit'); r2.run('exit');
+    ok('delete protocols static route removes it', !FP.model.routes('R2').some(function (r) { return r.prefix === 24; }), JSON.stringify(FP.model.routes('R2')));
+    FP.model.setIface('R2', 'eth5', '');
+    t0 = pc.text().length;
+    return pc.run('ping 8.8.8.8');
+  }).then(function () {
+    ok('a PC with no address: ping: connect: Network is unreachable', /ping: connect: Network is unreachable/.test(after(pc, t0)), after(pc, t0));
+    ok('parsePing reads -c', FP.term.parsePing(['-c', '7', '1.1.1.1']).count === 7 && FP.term.parsePing(['-c', 'x', '1.1.1.1']).error);
+    done();
+  }).catch(function (e) { fail++; lines.push('THREW ' + (e && e.stack || e)); done(); });
+});
+</script>
+</body></html>

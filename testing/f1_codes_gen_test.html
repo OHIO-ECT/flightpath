@@ -1,0 +1,128 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>F1 network codes and the generator</title>
+<style>body { font-family: Consolas, monospace; padding: 16px; } pre { white-space: pre-wrap; }</style>
+</head>
+<body>
+<h2>F1: network codes and the generator</h2>
+<p>A code names a network: it round-trips, it rebuilds the same network every time, its LANs are
+carved from one parent block on their own boundaries, and the addresses follow the course
+conventions (a LAN's gateway at its last usable address, a router behind it at the first usable,
+the PC in between, the ISP's gateway at the WAN's last usable).</p>
+<pre id="out">running...</pre>
+<script>window.__skipAppInit = true;</script>
+<script src="../src/rng.js"></script>
+<script src="../src/net.js"></script>
+<script src="../src/scenarios.js"></script>
+<script src="../src/levels.js"></script>
+<script src="../src/codes.js"></script>
+<script src="../src/gen.js"></script>
+<script src="../src/engine.js"></script>
+<script src="../src/model.js"></script>
+<script>
+window.addEventListener('DOMContentLoaded', function () {
+  var lines = [], pass = 0, fail = 0;
+  function ok(label, cond, detail) {
+    if (cond) { pass++; lines.push('PASS ' + label); }
+    else { fail++; lines.push('FAIL ' + label + (detail ? ' :: ' + detail : '')); }
+  }
+  var FP = window.FlightPath, net = FP.net, codes = FP.codes, gen = FP.gen;
+  function fmt(n) { return net.formatAddr(n); }
+  try {
+    lines.push('-- codes');
+    var c = codes.encode({ level: 3, opts: 0, seed: 123456789 });
+    var d = codes.decode(c);
+    ok('encode then decode: ' + c, d.kind === 'net' && d.level === 3 && d.opts === 0 && d.seed === 123456789 && d.code === c, JSON.stringify(d));
+    ok('lower case and a pasted link decode too', codes.decode('https://www.its.ohio.edu/tools/flightpath/#' + c.toLowerCase()).code === c);
+    var a = codes.decode('fpo-20');
+    ok('an assignment code decodes to its level and options', a.kind === 'assign' && a.level === 2 && a.opts === 0);
+    ok('the assignment code for level 4 is FPO-40', codes.assignment(4, 0) === 'FPO-40');
+    ok('an unknown level is refused', !!codes.decode('FP1-Z0ABCDEF').error);
+    ok('an unknown option bit is refused', !!codes.decode('FP1-1AABCDEF').error);
+    ok('junk is refused with an example', /FP1-/.test(codes.decode('hello').error || ''));
+    var r1 = codes.random(1, 0), r2 = codes.random(1, 0);
+    ok('random codes decode and differ', !codes.decode(r1).error && r1 !== r2, r1 + ' ' + r2);
+
+    lines.push('-- the generator');
+    FP.levels.list.forEach(function (lv) {
+      for (var s = 0; s < 40; s++) {
+        var info = codes.decode(codes.encode({ level: lv.id, opts: 0, seed: s * 7919 + lv.id }));
+        var b1 = gen.build(info), b2 = gen.build(info);
+        var same = JSON.stringify(b1.lans) === JSON.stringify(b2.lans) && JSON.stringify(b1.devices) === JSON.stringify(b2.devices);
+        if (!same) { ok('L' + lv.id + ' ' + info.code + ' builds the same network twice', false); continue; }
+        var problems = [];
+        var blockEnd = b1.block.network + net.totalCount(b1.block.prefix);
+        b1.lans.forEach(function (l) {
+          if (!net.alignCheck(l.network, l.prefix).aligned) problems.push(l.id + ' misaligned');
+          if (l.kind === 'wan') {
+            if (net.inList(l.network, net.PRIVATE)) problems.push('WAN is private');
+            if (l.network >= b1.block.network && l.network < blockEnd) problems.push('WAN inside the block');
+          } else if (l.network < b1.block.network || l.network + net.totalCount(l.prefix) > blockEnd) problems.push(l.id + ' outside the block');
+        });
+        for (var i = 0; i < b1.lans.length; i++) for (var j = i + 1; j < b1.lans.length; j++) {
+          var p = Math.min(b1.lans[i].prefix, b1.lans[j].prefix);
+          if (net.align(b1.lans[i].network, p) === net.align(b1.lans[j].network, p)) problems.push(b1.lans[i].id + ' overlaps ' + b1.lans[j].id);
+        }
+        var lanOf = {}, below = {}; b1.lans.forEach(function (l) { lanOf[l.id] = l; });
+        b1.devices.forEach(function (dv) {
+          dv.ifaces.forEach(function (f) {
+            var l = lanOf[f.lan], rg = net.range({ network: l.network, prefix: l.prefix });
+            if (f.prefix !== l.prefix) problems.push(dv.id + ' ' + f.name + ' wrong prefix');
+            if (f.ip < rg.usableFirst || f.ip > rg.usableLast) problems.push(dv.id + ' ' + f.name + ' not a usable address');
+            if ((f.role === 'gw' || f.role === 'isp') && f.ip !== rg.usableLast) problems.push(dv.id + ' ' + f.name + ' gateway not last usable');
+            // A1: the routers below a gateway (and A2's cross links) take the first usable address up.
+            if (f.role === 'peer' || f.role === 'link') {
+              var k = below[f.lan] || 0;
+              below[f.lan] = k + 1;
+              if (f.ip !== rg.usableFirst + k) problems.push(dv.id + ' ' + f.name + ' router below not first usable + ' + k);
+            }
+          });
+          if (dv.type === 'router' && !(dv.routes.length === 1 && dv.routes[0].prefix === 0)) problems.push(dv.id + ' does not start with exactly its default route');
+        });
+        if (s < 3 || problems.length) ok('L' + lv.id + ' ' + info.code + ': ' + fmt(b1.block.network) + '/' + b1.block.prefix +
+             (b1.private ? ' (private)' : ' (public)') + ', WAN ' + fmt(lanOf.WAN.network) + '/' + lanOf.WAN.prefix, !problems.length, problems.join('; '));
+      }
+      ok('L' + lv.id + ': 40 codes built, checked and repeatable', true);
+    });
+
+    lines.push('-- the BASIC network in detail');
+    var basic = gen.build(codes.decode(codes.encode({ level: 1, opts: 0, seed: 1 })));
+    var R1 = basic.devices.filter(function (x) { return x.id === 'R1'; })[0];
+    var R2 = basic.devices.filter(function (x) { return x.id === 'R2'; })[0];
+    var isp = basic.devices.filter(function (x) { return x.id === 'NET'; })[0].ifaces[0].ip;
+    ok('R1 is the edge router and its default route is the ISP gateway', R1.edge && R1.routes[0].via === isp);
+    ok('R2 is not an edge router and its default route is R1 eth1', !R2.edge && R2.routes[0].via === R1.ifaces[1].ip);
+    var sol = gen.solution(basic);
+    var lan3 = basic.lans.filter(function (l) { return l.id === 'LAN3'; })[0];
+    ok('the answer: R1 needs one route, to LAN3 via R2 eth0; R2 needs none',
+       sol.R1.length === 1 && sol.R1[0].network === lan3.network && sol.R1[0].via === R2.ifaces[0].ip && sol.R2.length === 0, JSON.stringify(sol));
+    var b4 = gen.build(codes.decode(codes.encode({ level: 4, opts: 0, seed: 5 })));
+    var s4 = gen.solution(b4);
+    ok('L4\'s answer: R1 four routes (LAN3 to LAN6), R2 one (LAN6), R3 none',
+       s4.R1.length === 4 && s4.R2.length === 1 && s4.R3.length === 0, JSON.stringify(s4));
+
+    lines.push('-- the IP Grid');
+    FP.levels.list.forEach(function (lv) {
+      for (var s = 0; s < 10; s++) {
+        FP.model.load(codes.decode(codes.encode({ level: lv.id, opts: 0, seed: 9000 + s })));
+        var g = FP.model.ipGrid(), cursor = g.block.network, bad = [];
+        g.rows.forEach(function (r) {
+          if (r.network !== cursor) bad.push('gap or overlap at ' + fmt(r.network));
+          if (!net.alignCheck(r.network, r.prefix).aligned) bad.push(fmt(r.network) + '/' + r.prefix + ' misaligned');
+          cursor = r.network + net.totalCount(r.prefix);
+        });
+        if (cursor !== g.block.network + net.totalCount(g.block.prefix)) bad.push('rows end at ' + fmt(cursor));
+        var used = g.rows.filter(function (r) { return r.used; }).length;
+        if (used !== FP.model.base().lans.length - 1) bad.push(used + ' LAN rows');
+        if (bad.length || s === 0) ok('L' + lv.id + ' grid rows tile ' + fmt(g.block.network) + '/' + g.block.prefix + ' exactly (' + g.rows.length + ' rows)', !bad.length, bad.join('; '));
+      }
+    });
+    localStorage.removeItem(FP.model.KEY);
+  } catch (e) {
+    fail++; lines.push('THREW ' + (e && e.stack || e));
+  }
+  document.getElementById('out').textContent = lines.join('\n') + '\n\n' +
+    (fail === 0 ? 'ALL ' + pass + ' PASS' : fail + ' FAILED, ' + pass + ' passed');
+  document.title = (fail === 0 ? 'PASS ' : 'FAIL ') + (fail === 0 ? pass : fail);
+});
+</script>
+</body></html>

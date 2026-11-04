@@ -1,0 +1,173 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>B1 background traffic</title>
+<style>iframe { width: 1280px; height: 900px; border: 1px solid #ccc; }</style></head>
+<body>
+<pre id="out">running...</pre>
+<iframe id="app" title="application under test"></iframe>
+<script src="../src/rng.js"></script>
+<script src="../src/net.js"></script>
+<script src="../src/scenarios.js"></script>
+<script src="../src/levels.js"></script>
+<script src="../src/codes.js"></script>
+<script>
+// B1: the packets nobody typed show as balls, and sniffers list them.
+// DHCP at load for a PC and for the edge router's WAN address, OSPF's
+// exchange when routers become neighbours, hellos (forced and on their own
+// ten-second timer), passive interfaces staying quiet, an update flooded
+// and acknowledged, a lease that changes, and the gold OSPF balls. Over
+// http, as f4. Takes about half a minute: it waits for a real hello.
+(function () {
+  var lines = [], pass = 0, fail = 0, errors = [];
+  function ok(label, cond, detail) {
+    if (cond) { pass++; lines.push('PASS ' + label); }
+    else { fail++; lines.push('FAIL ' + label + (detail ? ' :: ' + detail : '')); }
+  }
+  var KEYS = ['flightpath.welcome', 'flightpath.progress', 'flightpath.theme'];
+  function clean() { KEYS.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* storage off */ } }); }
+  function finish(err) {
+    if (err) { fail++; lines.push('FAIL threw :: ' + (err.stack || err)); }
+    clean();
+    document.getElementById('out').textContent =
+      lines.join('\n') + '\n\n' + (fail === 0 ? 'ALL ' + pass + ' PASS' : (fail + ' FAILED, ' + pass + ' passed'));
+    document.title = fail === 0 ? 'PASS ' + pass : 'FAIL ' + fail;
+  }
+  if (!/^https?:$/.test(location.protocol)) { lines.push('FAIL this harness needs http; run testing/sweep.py'); fail++; finish(); return; }
+  clean();
+  localStorage.setItem('flightpath.welcome', '1');
+  var C = window.FlightPath.codes;
+  var PLAIN = C.encode({ level: 3, opts: 0, seed: 1357 }), OSPF = C.encode({ level: 3, opts: 2, seed: 1357 });
+  var frame = document.getElementById('app');
+  function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  frame.addEventListener('load', function () { frame.contentWindow.addEventListener('error', function (e) { errors.push(e.message); }); });
+  frame.src = '../index.html#' + PLAIN;
+
+  // Open sniffers the moment the page has its network, before the leases play.
+  function waitModel(cb, tries) {
+    var w = frame.contentWindow;
+    if (w && w.FlightPath && w.FlightPath.model && w.FlightPath.model.base() && w.FlightPath.ui && w.FlightPath.ui.openSniffer &&
+        frame.contentDocument.querySelector('#layer-devices g.dev')) return cb(w, frame.contentDocument);
+    if ((tries || 0) > 200) return finish(new Error('the page never finished booting'));
+    setTimeout(function () { waitModel(cb, (tries || 0) + 1); }, 10);
+  }
+
+  waitModel(function (w, d) {
+    var FP = w.FlightPath, M = FP.model, N = FP.net, fmt = N.formatAddr;
+    function nw() { return M.effective(); }
+    function rows(lan) { var s = FP.ui.sniffers()[lan]; return s ? s.rows() : []; }
+    function lanIf(dev, lan) { var o = null; nw().devById[dev].ifaces.forEach(function (f) { if (f.lan === lan) o = f; }); return o; }
+    function netOf(f) { return fmt(N.align(f.ip, f.prefix)) + '/' + f.prefix; }
+    function idle(maxMs) {
+      var t0 = Date.now();
+      return new Promise(function (res) {
+        (function poll() {
+          if ((FP.traffic.idle() && Date.now() - t0 > 150) || Date.now() - t0 > maxMs) return res();
+          setTimeout(poll, 50);
+        })();
+      });
+    }
+    function infos(r) { return r.map(function (x) { return x.proto + ' ' + x.info.split(',')[0]; }); }
+    var lan1, wan;
+
+    FP.ui.openSniffer('LAN1');
+    FP.ui.openSniffer('WAN');
+    idle(8000).then(function () {
+      lines.push('-- DHCP at load');
+      var r = rows('LAN1'), pc1 = nw().devById.PC1;
+      lan1 = r;
+      ok('PC1 gets its lease in four messages: Discover, Offer, Request, ACK', r.length === 4 &&
+         infos(r).join() === 'DHCP DHCP Discover,DHCP DHCP Offer,DHCP DHCP Request,DHCP DHCP ACK', JSON.stringify(infos(r)));
+      ok('the PC asks from 0.0.0.0 to 255.255.255.255, its router answers from its gateway address', r[0].src === '0.0.0.0' && r[0].dst === '255.255.255.255' &&
+         r[1].src === fmt(pc1.gateway) && r[0].way === 'PC1 → R1' && r[1].way === 'R1 → PC1');
+      ok('one transaction ID throughout, and the ACK carries the address', r.every(function (x) { return x.info.split(',')[1] === r[0].info.split(',')[1]; }) &&
+         r[3].info.indexOf('your address ' + fmt(pc1.ifaces[0].ip)) >= 0, r[3].info);
+      var wr = rows('WAN');
+      ok('the edge router takes its WAN address from the ISP the same way', wr.length === 4 && wr[0].way === 'R1 → Internet' &&
+         wr[3].info.indexOf('your address ' + fmt(lanIf('R1', 'WAN').ip)) >= 0, JSON.stringify(infos(wr)));
+      var det = FP.ui.sniffers().LAN1.content;
+      det.querySelector('tbody tr').click();
+      ok('a DHCP row\'s detail says UDP', /UDP \(17\)/.test(det.querySelector('.sniff-detail').textContent));
+      FP.ui.openSniffer('LAN4');
+      FP.traffic.helloNow();
+      return idle(3000);
+    }).then(function () {
+      ok('no OSPF, no hellos', rows('LAN4').length === 0);
+
+      lines.push('-- OSPF');
+      FP.app.go(OSPF);
+      FP.ui.openSniffer('LAN4');
+      FP.ui.openSniffer('LAN3');
+      return idle(8000);
+    }).then(function () {
+      FP.ui.sniffers().LAN4.clear();
+      FP.ui.sniffers().LAN3.clear();
+      M.ospfNet('R1', '0', netOf(lanIf('R1', 'LAN4')), true);
+      M.ospfNet('R2', '0', netOf(lanIf('R2', 'LAN4')), true);
+      return idle(8000);
+    }).then(function () {
+      var r = rows('LAN4'), kinds = infos(r);
+      ok('two routers becoming neighbours trade Hello, DB Description, LS Request, LS Update and LS Acknowledge', ['Hello Packet', 'DB Description', 'LS Request', 'LS Update', 'LS Acknowledge'].every(function (t) {
+        return r.filter(function (x) { return x.proto === 'OSPF' && x.info === t; }).length >= 2;
+      }), JSON.stringify(kinds));
+      ok('hellos and updates go to 224.0.0.5 with a TTL of 1; the database description is unicast', r.filter(function (x) { return x.info === 'Hello Packet'; }).every(function (x) { return x.dst === '224.0.0.5' && x.ttl === 1; }) &&
+         r.filter(function (x) { return x.info === 'DB Description'; }).every(function (x) { return x.dst !== '224.0.0.5'; }));
+      ok('both directions', r.some(function (x) { return x.way === 'R1 → R2'; }) && r.some(function (x) { return x.way === 'R2 → R1'; }));
+      var det = FP.ui.sniffers().LAN4.content;
+      det.querySelector('tbody tr').click();
+      ok('an OSPF row\'s detail says protocol 89', /OSPF \(89\)/.test(det.querySelector('.sniff-detail').textContent));
+      FP.ui.sniffers().LAN4.clear();
+      FP.traffic.helloNow();
+      return delay(80);
+    }).then(function () {
+      var gold = Array.prototype.some.call(d.querySelectorAll('#layer-packets .packet-dot'), function (c) { return /^#ffb454$/i.test(c.getAttribute('fill')); });
+      ok('OSPF rides the wires as gold balls, as in ENE', gold);
+      return idle(3000);
+    }).then(function () {
+      var r = rows('LAN4');
+      ok('every hello: one from each router on the interconnect', r.length === 2 && r.every(function (x) { return x.info === 'Hello Packet'; }), JSON.stringify(infos(r)));
+      ok('no hello on LAN3 while R2 has not put it in OSPF', rows('LAN3').length === 0);
+      M.ospfNet('R2', '0', netOf(lanIf('R2', 'LAN3')), true);
+      return idle(8000);
+    }).then(function () {
+      var r = rows('LAN4');
+      ok('a new network on R2 floods an LS Update to R1, which acknowledges it', r.some(function (x) { return x.info === 'LS Update' && x.way === 'R2 → R1'; }) &&
+         r.some(function (x) { return x.info === 'LS Acknowledge' && x.way === 'R1 → R2'; }), JSON.stringify(infos(r)));
+      FP.ui.sniffers().LAN3.clear();
+      FP.traffic.helloNow();
+      return idle(3000);
+    }).then(function () {
+      ok('an interface in OSPF but not passive sends hellos to the PC on it', rows('LAN3').some(function (x) { return x.info === 'Hello Packet' && x.way === 'R2 → PC3'; }));
+      M.ospfPassive('R2', lanIf('R2', 'LAN3').name, true);
+      return idle(4000);
+    }).then(function () {
+      FP.ui.sniffers().LAN3.clear();
+      FP.traffic.helloNow();
+      return idle(3000);
+    }).then(function () {
+      ok('made passive, it sends none', rows('LAN3').length === 0, JSON.stringify(infos(rows('LAN3'))));
+      FP.ui.sniffers().LAN4.clear();
+      return delay(10600);
+    }).then(function () {
+      ok('hellos also come on their own, every ten seconds', rows('LAN4').filter(function (x) { return x.info === 'Hello Packet'; }).length >= 2, JSON.stringify(infos(rows('LAN4'))));
+
+      lines.push('-- a lease that changes');
+      FP.ui.sniffers().LAN3.clear();
+      var f = lanIf('R2', 'LAN3'), first = N.align(f.ip, f.prefix) + 1;
+      M.setIface('R2', f.name, fmt(first) + '/' + f.prefix);
+      return idle(6000);
+    }).then(function () {
+      var r = rows('LAN3').filter(function (x) { return x.proto === 'DHCP'; });
+      ok('moving the router\'s address on LAN3 makes PC3 renew its lease from the new one', r.length === 4 && r[1].src === fmt(lanIf('R2', 'LAN3').ip), JSON.stringify(r.map(function (x) { return x.src + ' ' + x.info; })));
+
+      lines.push('-- switching networks');
+      FP.app.go(PLAIN);
+      FP.app.go(OSPF);
+      return idle(8000);
+    }).then(function () {
+      ok('switching networks mid-play leaves nothing behind', FP.traffic.idle() && d.querySelectorAll('#layer-packets .packet-ball').length === 0);
+      ok('no script errors in the page', errors.length === 0, errors.join(' | '));
+      finish();
+    }).catch(function (e) { finish(e); });
+  });
+})();
+</script>
+</body></html>

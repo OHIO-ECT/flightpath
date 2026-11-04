@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>FlightPath | Interactive Zone @ ECT</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="images/favicon-32.png" />
+  <link rel="apple-touch-icon" href="images/icon-180.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="bottom-collapsed">
+
+  <header id="toolbar">
+    <h1 class="sr-only">FlightPath</h1>
+    <div class="brand">
+      <img class="brand-mark" src="images/ducky-flightpath.png" alt="" />
+      <span class="brand-text"><span class="brand-text-full">FlightPath</span><span class="brand-text-short">FP</span></span>
+      <button type="button" class="level-badge" id="level-badge" data-action="toggle-scenarios" aria-expanded="false" aria-controls="scen-drawer" title="Choose a scenario or load a code">L1 Basic</button>
+      <button type="button" class="code-chip" id="code-chip" data-action="copy-code" title="Copy this network's code">FP1-</button>
+    </div>
+    <div class="tools">
+      <button type="button" class="goal-meter" id="goal-meter" data-action="toggle-goals" aria-expanded="false" aria-controls="goals-pop" title="Which paths work">
+        <span class="goal-dot" aria-hidden="true"></span><span data-role="goal-text">Paths</span>
+      </button>
+      <button type="button" class="btn-secondary" data-action="open-grid">IP Grid</button>
+      <button type="button" class="btn-secondary scen-btn" id="scen-btn" data-action="toggle-scenarios" aria-haspopup="true" aria-expanded="false"
+              aria-controls="scen-drawer" title="Choose a scenario or load a code"><span>Scenarios</span> <span class="chev" aria-hidden="true">&#9662;</span></button>
+      <button type="button" class="btn-icon menu-btn" id="menu-btn" data-action="toggle-menu" aria-label="Menu" aria-expanded="false" aria-controls="menu">&#9776;</button>
+    </div>
+  </header>
+
+  <!-- A1: the Scenario Builder's toolbar, shown only at #edit (builder.js). -->
+  <header id="b-toolbar" class="hidden">
+    <div class="brand">
+      <img class="brand-mark" src="images/ducky-flightpath.png" alt="" />
+      <span class="brand-text">Scenario Builder</span>
+      <select id="b-pick" class="b-pick" aria-label="The scenario to edit"></select>
+      <button type="button" class="btn-secondary" data-b="new-practice" title="A new practice level: its numbers come from the code">New Practice</button>
+      <button type="button" class="btn-secondary" data-b="new-exercise" title="A new exercise: fixed addresses, the same for everyone">New Exercise</button>
+      <button type="button" class="btn-secondary" data-b="copy" title="A copy of this scenario, to start a new one from">Copy</button>
+    </div>
+    <div class="tools">
+      <span id="b-changes" class="b-changes"></span>
+      <button type="button" class="btn-icon" data-b="undo" title="Undo (Ctrl+Z)">Undo</button>
+      <button type="button" class="btn-icon" data-b="redo" title="Redo (Ctrl+Y)">Redo</button>
+      <button type="button" class="btn-secondary" data-b="try" title="Open FlightPath on the draft, in a new tab">Try It</button>
+      <button type="button" class="btn-primary" data-b="download" title="Download scenarios.js, with every scenario in it">Download</button>
+      <button type="button" class="btn-secondary" data-b="leave">Back to FlightPath</button>
+    </div>
+  </header>
+
+  <!-- The main menu, laid out as ENE's is: the everyday items first, the
+       network's options in a section, then flyouts (Share, Settings, Docs),
+       About last. A flyout opens beside the menu, or under its row on a phone. -->
+  <nav id="menu" class="dropdown-drawer hidden" aria-label="Menu">
+    <button type="button" class="drawer-item" data-action="open-load">Load a Code</button>
+    <button type="button" class="drawer-item" data-action="open-grid">IP Grid</button>
+    <div class="drawer-section">Network</div>
+    <button type="button" class="drawer-item drawer-toggle" data-action="toggle-grid" aria-pressed="false"
+            title="The student plans the IP Grid: they get the block and what each LAN needs, and the LAN boxes and the routers follow their grid">Plan the IP Grid <span class="state-badge" data-role="grid-state">Off</span></button>
+    <button type="button" class="drawer-item drawer-toggle" data-action="toggle-ospf" aria-pressed="false"
+            title="The routers start with no routes but the edge router's default, and learn the rest by OSPF once the student turns it on">Route by OSPF <span class="state-badge" data-role="ospf-state">Off</span></button>
+    <button type="button" class="drawer-item drawer-toggle" data-action="cycle-v6"
+            title="Off: IPv4 only. On: IPv6 only. Dual: IPv4 and IPv6 together (dual stack). With IPv6, every LAN gets a /64, the PCs set themselves up by SLAAC, and the routers need IPv6 static routes">IPv6 <span class="state-badge" data-role="v6-state">Off</span></button>
+    <button type="button" class="drawer-item danger" data-action="reset-network">Start This Network Over</button>
+    <div class="drawer-sep"></div>
+    <div class="fly-parent">
+      <button type="button" class="drawer-item fly-btn" data-action="toggle-fly" aria-controls="menu-share" aria-expanded="false">
+        <span>Share</span><span class="fly-arrow" aria-hidden="true">&#9656;</span></button>
+      <div id="menu-share" class="fly hidden" role="group" aria-label="Share" data-width="270">
+        <button type="button" class="drawer-item" data-action="copy-link">Copy Link to This Network</button>
+        <button type="button" class="drawer-item" data-action="copy-code">Copy This Network's Code</button>
+        <button type="button" class="drawer-item" data-action="copy-this-assignment" title="Each student who opens it gets a network of their own at this level">Copy Assignment Link</button>
+      </div>
+    </div>
+    <div class="fly-parent">
+      <button type="button" class="drawer-item fly-btn" data-action="toggle-fly" aria-controls="menu-settings" aria-expanded="false">
+        <span>Settings</span><span class="fly-arrow" aria-hidden="true">&#9656;</span></button>
+      <div id="menu-settings" class="fly hidden" role="group" aria-label="Settings" data-width="250">
+        <button type="button" class="drawer-item drawer-toggle" data-action="cycle-theme" title="Light, Dark or Auto (follow the system)">Dark Mode <span class="state-badge" data-role="theme-state">Light</span></button>
+        <button type="button" class="drawer-item drawer-toggle" data-action="cycle-motion" title="Full: the balls fly. Reduced: they show at each device in turn, without moving. Off: no balls; the terminals and sniffers still tell everything">Animations <span class="state-badge on" data-role="motion-state">Full</span></button>
+        <button type="button" class="drawer-item drawer-toggle" data-action="toggle-traffic" title="The packets nobody typed: DHCP as the network loads, and OSPF's hellos every ten seconds">Background Traffic <span class="state-badge on" data-role="traffic-state">On</span></button>
+        <button type="button" class="drawer-item" data-action="reset-layout">Reset Layout</button>
+        <button type="button" class="drawer-item danger" data-action="clear-local">Clear All Local Data</button>
+      </div>
+    </div>
+    <div class="fly-parent">
+      <button type="button" class="drawer-item fly-btn" data-action="toggle-fly" aria-controls="menu-docs" aria-expanded="false">
+        <span>Docs</span><span class="fly-arrow" aria-hidden="true">&#9656;</span></button>
+      <div id="menu-docs" class="fly hidden" role="group" aria-label="Docs" data-width="220">
+        <button type="button" class="drawer-item" data-action="open-gs">Getting Started</button>
+        <button type="button" class="drawer-item" data-action="open-help">Help</button>
+        <a class="drawer-item" href="docs/index.html" target="_blank" rel="noopener">User Guide</a>
+      </div>
+    </div>
+    <button type="button" class="drawer-item" data-action="open-about">About</button>
+  </nav>
+
+  <!-- S1: the Scenarios pull-down, ENE's drawer, all flyouts (ENE's
+       category popouts, beside the list where there is room and under their
+       row where there is not): the practice levels, the handout's exercises,
+       the topologies and the generated networks. Load a Code is in the main
+       menu (M3). -->
+  <div id="scen-drawer" class="dropdown-drawer scen-drawer hidden" role="dialog" aria-label="Scenarios">
+    <div class="fly-parent" id="scen-practice-parent">
+      <button type="button" class="drawer-item fly-btn scen-fly-btn" data-action="toggle-fly" aria-expanded="false" aria-controls="scen-practice">
+        <span class="drawer-item-name">Practice Networks</span><span class="fly-arrow" aria-hidden="true">&#9656;</span></button>
+      <div id="scen-practice" class="fly hidden" role="group" aria-label="Practice networks" data-width="380"></div>
+    </div>
+    <div class="fly-parent" id="scen-ex-parent">
+      <button type="button" class="drawer-item fly-btn scen-fly-btn" data-action="toggle-fly" aria-expanded="false" aria-controls="scen-exercises">
+        <span class="drawer-item-name">Exercises</span><span class="fly-arrow" aria-hidden="true">&#9656;</span></button>
+      <div id="scen-exercises" class="fly hidden" role="group" aria-label="Exercises" data-width="400"></div>
+    </div>
+    <div class="fly-parent" id="scen-topo-parent">
+      <button type="button" class="drawer-item fly-btn scen-fly-btn" data-action="toggle-fly" aria-expanded="false" aria-controls="scen-topologies">
+        <span class="drawer-item-name">Topologies</span><span class="fly-arrow" aria-hidden="true">&#9656;</span></button>
+      <div id="scen-topologies" class="fly hidden" role="group" aria-label="Topologies" data-width="380"></div>
+    </div>
+    <div class="fly-parent" id="scen-fly-parent">
+      <button type="button" class="drawer-item fly-btn scen-fly-btn" data-action="toggle-generated" aria-expanded="false" aria-controls="scen-generated">
+        <span class="drawer-item-name">Generated Networks</span><span class="fly-arrow" aria-hidden="true">&#9656;</span></button>
+      <div id="scen-generated" class="fly hidden" role="group" aria-label="Generated networks" data-width="360"></div>
+    </div>
+  </div>
+
+  <div id="goals-pop" class="dropdown-drawer goals-pop hidden" role="dialog" aria-label="Paths">
+    <div class="goals-head" id="goals-head">Every PC has to reach every other PC and 8.8.8.8. Click a path to ping it.</div>
+    <ul id="goals-list" class="goals-list"></ul>
+  </div>
+
+  <main id="workspace">
+    <section id="canvas-wrap">
+      <svg id="canvas" xmlns="http://www.w3.org/2000/svg" role="group" tabindex="0" aria-label="The network">
+        <defs>
+          <pattern id="grid-small" width="25" height="25" patternUnits="userSpaceOnUse">
+            <path d="M 25 0 L 0 0 0 25" class="grid-line" />
+          </pattern>
+        </defs>
+        <g id="viewport">
+          <rect x="-4000" y="-4000" width="8000" height="8000" fill="url(#grid-small)" class="grid-bg" aria-hidden="true" />
+          <g id="layer-lans"></g>
+          <g id="layer-links" aria-hidden="true"></g>
+          <g id="layer-packets" aria-hidden="true"></g>
+          <g id="layer-devices"></g>
+          <g id="layer-labels" aria-hidden="true"></g>
+          <!-- W16: the wires again, as keyboard stops after the devices. -->
+          <g id="layer-wires"></g>
+        </g>
+      </svg>
+      <div id="banner" class="banner hidden"></div>
+      <div id="b-tools" class="b-tools hidden" role="toolbar" aria-label="Builder tools">
+        <button type="button" data-tool="select" aria-pressed="true" title="Move things, and select them to edit in the panel">Select</button>
+        <button type="button" data-tool="router" aria-pressed="false" title="Add a router">+ Router</button>
+        <button type="button" data-tool="pc" aria-pressed="false" title="Add a PC">+ PC</button>
+        <button type="button" data-tool="lan" aria-pressed="false" title="Add a LAN box">+ LAN</button>
+        <button type="button" data-tool="wire" aria-pressed="false" title="Wire a router or a PC to a LAN">Wire</button>
+        <span class="b-tools-sep" aria-hidden="true"></span>
+        <button type="button" data-b="delete" title="Delete what is selected (Delete)">Delete</button>
+        <button type="button" data-b="fit" title="Fit the drawing to the window">Fit</button>
+        <button type="button" data-b="restart" title="Drop the draft and start again from src/scenarios.js (Undo brings it back)">Start Over from the File</button>
+      </div>
+      <div id="b-hint" class="b-hint hidden" role="status"></div>
+      <div id="tooltip" class="hover-tip hidden" role="tooltip"></div>
+      <div class="canvas-tools" role="group" aria-label="View">
+        <button type="button" class="btn-icon pan" data-action="pan-left" title="Pan left" aria-label="Pan left">&#9664;</button>
+        <button type="button" class="btn-icon pan" data-action="pan-up" title="Pan up" aria-label="Pan up">&#9650;</button>
+        <button type="button" class="btn-icon pan" data-action="pan-down" title="Pan down" aria-label="Pan down">&#9660;</button>
+        <button type="button" class="btn-icon pan" data-action="pan-right" title="Pan right" aria-label="Pan right">&#9654;</button>
+        <button type="button" class="btn-icon" data-action="zoom-in" title="Zoom in" aria-label="Zoom in">+</button>
+        <button type="button" class="btn-icon" data-action="zoom-out" title="Zoom out" aria-label="Zoom out">&#8722;</button>
+        <button type="button" class="btn-icon fit" data-action="fit-view" title="Fit the network" aria-label="Fit the network">Fit</button>
+      </div>
+    </section>
+
+    <!-- The dock: terminals and sniffers float over the canvas until their
+         Dock button parks them here as tabs. It folds to its tab bar. -->
+    <section id="bottom-panel" aria-label="Dock">
+      <button type="button" class="bottom-toggle" id="bottom-toggle" data-action="toggle-bottom" title="Open the dock" aria-label="Open or fold the dock" aria-expanded="false" aria-controls="dock-bodies topo-summary">&#9652;</button>
+      <div class="tab-row">
+        <!-- W15: ENE's two modes, ahead of the docked windows' tabs: Consoles, or the Topology Summary. -->
+        <div id="bottom-mode" class="bottom-mode" role="tablist" aria-label="The dock shows">
+          <button type="button" role="tab" id="mode-consoles" data-mode="consoles" class="active" aria-selected="true" aria-controls="dock-bodies"
+                  title="Docked terminals and sniffers">Consoles</button>
+          <button type="button" role="tab" id="mode-summary" data-mode="summary" aria-selected="false" aria-controls="topo-summary" tabindex="-1"
+                  aria-label="Topology Summary" title="Every device, its ports and its LANs, as a list"><span class="ts-long">Topology </span>Summary</button>
+        </div>
+        <div id="dock-tabs" class="tab-bar" role="tablist" aria-label="Docked windows"></div>
+        <div class="collapsed-hint">The dock: a terminal or sniffer's Dock button parks it here.</div>
+      </div>
+      <div id="dock-bodies"></div>
+      <div id="topo-summary" class="topo-summary hidden" role="tabpanel" aria-labelledby="mode-summary"></div>
+      <div id="bottom-empty" class="bottom-empty">Nothing is docked. Press Dock on a terminal or a sniffer to park it here, and &#10697; on its tab to float it again.</div>
+    </section>
+  </main>
+
+  <!-- A1: the Scenario Builder's panel: what is selected, then the check. -->
+  <aside id="b-panel" class="hidden" aria-label="Scenario details">
+    <div id="b-props"></div>
+    <div id="b-checks" class="b-checks"></div>
+  </aside>
+
+  <!-- The router window floats beside the canvas so the packets stay in view. -->
+  <div id="router-win" class="float-win hidden" role="dialog" aria-labelledby="router-win-title">
+    <div class="float-head" id="router-head" tabindex="0" role="group" aria-label="Router window: the arrow keys move it">
+      <h2 id="router-win-title">R1</h2>
+      <span class="float-sub" id="router-win-sub"></span>
+      <button type="button" class="btn-icon" data-action="close-router" title="Close" aria-label="Close">&#10005;</button>
+    </div>
+    <div class="win-tabs" role="tablist" aria-label="Router views">
+      <button type="button" role="tab" id="rtab-routes" aria-controls="rpane-routes" data-action="router-tab" data-tab="routes">Routes</button>
+      <button type="button" role="tab" id="rtab-terminal" aria-controls="rpane-terminal" data-action="router-tab" data-tab="terminal" tabindex="-1">Terminal</button>
+      <button type="button" role="tab" id="rtab-config" aria-controls="rpane-config" data-action="router-tab" data-tab="config" tabindex="-1">Configuration</button>
+    </div>
+    <div class="win-body">
+      <section class="win-pane" data-pane="routes" id="rpane-routes" role="tabpanel" aria-labelledby="rtab-routes">
+        <div id="route4">
+        <p class="pane-note">A static route sends packets for a network this router is not connected to, toward a next hop on a network it is connected to.</p>
+        <p id="route-ospf" class="pane-note ospf-note hidden"></p>
+        <div class="table-scroll">
+          <table class="route-table">
+            <thead><tr><th>Type</th><th>Destination</th><th>Next hop</th><th>Interface</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
+            <tbody id="route-rows"></tbody>
+          </table>
+        </div>
+        <form id="route-form" class="route-form" autocomplete="off">
+          <label>Destination network <input type="text" id="route-dest" class="mono" placeholder="172.16.3.0/24" spellcheck="false" aria-describedby="route-msg" /></label>
+          <label>Next hop <input type="text" id="route-via" class="mono" placeholder="172.16.2.1" spellcheck="false" aria-describedby="route-msg" /></label>
+          <button type="submit" class="btn-primary">Add Route</button>
+        </form>
+        <div id="route-msg" class="form-msg" role="status"></div>
+        <p class="pane-note dim">In the Terminal tab the same route is <code>configure</code>, <code>set protocols static route 172.16.3.0/24 next-hop 172.16.2.1</code>, <code>commit</code>.</p>
+        </div>
+        <div id="route6" class="route6 hidden">
+          <h3 class="ospf-h">IPv6 Routes</h3>
+          <p class="pane-note" id="route6-note">The same job for IPv6: a route to each /64 this router is not connected to, toward a next hop's global address (its ::1 or ::2, not its fe80:: one).</p>
+          <div class="table-scroll">
+            <table class="route-table">
+              <thead><tr><th>Type</th><th>Destination</th><th>Next hop</th><th>Interface</th><th>Status</th><th><span class="sr-only">Actions</span></th></tr></thead>
+              <tbody id="route6-rows"></tbody>
+            </table>
+          </div>
+          <form id="route6-form" class="route-form" autocomplete="off">
+            <label>Destination prefix <input type="text" id="route6-dest" class="mono" spellcheck="false" aria-describedby="route6-msg" /></label>
+            <label>Next hop <input type="text" id="route6-via" class="mono" spellcheck="false" aria-describedby="route6-msg" /></label>
+            <button type="submit" class="btn-primary">Add IPv6 Route</button>
+          </form>
+          <div id="route6-msg" class="form-msg" role="status"></div>
+          <p class="pane-note dim">In the Terminal tab: <code>set protocols static route6 &lt;prefix&gt;/64 next-hop &lt;address&gt;</code>, then <code>commit</code>.</p>
+        </div>
+      </section>
+      <section class="win-pane hidden" data-pane="terminal" id="rpane-terminal" role="tabpanel" aria-labelledby="rtab-terminal">
+        <div id="router-term" class="router-term"></div>
+      </section>
+      <section class="win-pane hidden" data-pane="config" id="rpane-config" role="tabpanel" aria-labelledby="rtab-config">
+        <form id="config-form" autocomplete="off">
+          <table class="config-table">
+            <thead><tr><th>Interface</th><th>Network</th><th>Address / prefix</th></tr></thead>
+            <tbody id="config-ifaces"></tbody>
+          </table>
+          <div class="config-row"><label for="config-gw">Default gateway</label><input type="text" id="config-gw" class="mono" spellcheck="false" aria-describedby="config-msg" />
+            <span class="field-note">the 0.0.0.0/0 route; the Routes tab lists it too</span></div>
+          <div class="config-row"><label for="config-dns">DNS server</label><input type="text" id="config-dns" class="mono" spellcheck="false" aria-describedby="config-msg" />
+            <span class="field-note">handed to the PCs by DHCP</span></div>
+          <div class="config-actions">
+            <button type="button" class="btn-secondary" data-action="revert-config">Revert</button>
+            <button type="submit" class="btn-primary">Apply</button>
+          </div>
+          <div id="config-msg" class="form-msg" role="status"></div>
+        </form>
+        <div id="config-ospf" class="config-ospf hidden"></div>
+      </section>
+    </div>
+  </div>
+
+  <div id="ctx-menu" class="dropdown-drawer ctx-menu hidden" role="menu" aria-label="Actions"></div>
+
+  <div id="gs-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="gs-title">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card gs-card">
+      <button type="button" class="btn-icon gs-close" data-action="close-gs" title="Close" aria-label="Close">&#10005;</button>
+      <img class="gs-logo" src="images/ducky-flightpath.png" alt="" />
+      <h2 id="gs-title">Getting Started</h2>
+      <div class="gs-sub">IPv4 static routing, one hop at a time</div>
+      <p>FlightPath gives you a small network of routers, LANs and PCs. Every address is already set, and each router
+        already knows its way toward the Internet (its default route). Your job is the static routes that let every PC
+        reach every other PC and 8.8.8.8.</p>
+      <ul class="gs-steps">
+        <li><span class="gs-num">1</span> <strong>Look.</strong> Hover a router to see its route table, or a PC to see what DHCP
+          gave it (press and hold on a touchscreen). <strong>IP Grid</strong> lists every network and its gateway; in a Grid network, you fill it in first.</li>
+        <li><span class="gs-num">2</span> <strong>Route.</strong> Double-click a router. On its Routes tab, add a destination network
+          and a next hop: an address on a network that router is connected to.</li>
+        <li><span class="gs-num">3</span> <strong>Test.</strong> Double-click a PC for its terminal and try <code>ping 8.8.8.8</code>
+          or <code>traceroute</code>. Double-click a wire to sniff the packets crossing it.</li>
+        <li><span class="gs-num">4</span> <strong>Finish.</strong> <strong>Paths</strong> in the toolbar counts the paths that work.
+          Turn it green.</li>
+      </ul>
+      <div class="gs-callout"><strong>A reply needs a route back.</strong> When a ping reaches its target but no answer comes
+        home, some router on the way back has no route to the sender's network. Watch the balls, or sniff the wires, to find it.</div>
+      <div class="gs-callout"><strong>Your network code.</strong> The code beside the level names this network. Anyone who opens
+        it gets the same network, so your instructor can hand one out, and your routes are saved in this browser.</div>
+      <div class="gs-actions">
+        <button type="button" class="btn-secondary" data-action="gs-help">How It Works</button>
+        <button type="button" class="btn-primary" data-action="close-gs" data-autofocus>Get Started</button>
+      </div>
+      <div class="gs-foot">Getting Started is in the menu (&#9776;) any time.</div>
+    </div>
+  </div>
+
+  <div id="grid-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="grid-modal-title">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card wide">
+      <header class="modal-header">
+        <h2 id="grid-modal-title">IP Grid</h2>
+        <button type="button" class="btn-icon" data-action="close-grid" title="Close" aria-label="Close" data-autofocus>&#10005;</button>
+      </header>
+      <div class="modal-body" id="grid-body"></div>
+    </div>
+  </div>
+
+  <div id="load-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="load-modal-title">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card narrow">
+      <header class="modal-header">
+        <h2 id="load-modal-title">Load a Code</h2>
+        <button type="button" class="btn-icon" data-action="close-load" title="Close" aria-label="Close">&#10005;</button>
+      </header>
+      <div class="modal-body">
+        <form id="load-form" class="load-form" autocomplete="off">
+          <label for="load-input">A network code, an assignment link or a handout exercise from your instructor or a classmate</label>
+          <div class="load-row">
+            <input type="text" id="load-input" class="mono" placeholder="FP1-10A7K3QZ" spellcheck="false" data-autofocus />
+            <button type="submit" class="btn-primary">Load</button>
+          </div>
+          <div id="load-msg" class="form-msg" role="status"></div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <div id="reset-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="reset-modal-title">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card narrow">
+      <header class="modal-header"><h2 id="reset-modal-title">Start This Network Over</h2></header>
+      <div class="modal-body"><p>This removes every route and setting you changed on this network. The network itself stays the same.</p></div>
+      <footer class="modal-footer">
+        <button type="button" class="btn-secondary" data-action="reset-cancel">Cancel</button>
+        <button type="button" class="btn-primary danger" data-action="reset-confirm">Start Over</button>
+      </footer>
+    </div>
+  </div>
+
+  <div id="clear-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="clear-modal-title">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card narrow">
+      <header class="modal-header"><h2 id="clear-modal-title">Clear All Local Data</h2></header>
+      <div class="modal-body"><p>This removes everything FlightPath has saved in this browser: your routes and settings on every network, the Scenario Builder's draft, and your theme. It cannot be undone.</p></div>
+      <footer class="modal-footer">
+        <button type="button" class="btn-secondary" data-action="clear-cancel" data-autofocus>Cancel</button>
+        <button type="button" class="btn-primary danger" data-action="clear-confirm">Clear Everything</button>
+      </footer>
+    </div>
+  </div>
+
+  <div id="help-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
+    <div class="modal-backdrop"></div>
+    <div class="modal-card">
+      <header class="modal-header">
+        <h2 id="help-modal-title">How FlightPath Works</h2>
+        <button type="button" class="btn-icon" data-action="close-help" title="Close" aria-label="Close">&#10005;</button>
+      </header>
+      <div class="modal-body help-body">
+        <p>Every router already has its addresses and its default route (its gateway). Your job is the static routes that let every PC reach every other PC and the Internet.</p>
+        <h3>Look</h3>
+        <ul>
+          <li><strong>Hover</strong> a router to see its route table, or a PC to see what DHCP gave it. On a touchscreen, press and hold.</li>
+          <li><strong>IP Grid</strong> lists every network, its usable range and its gateway.</li>
+          <li><strong>Paths</strong> in the toolbar counts the paths that work. Click it, then a path, to watch that ping.</li>
+          <li>Drag an icon or a device's name to tidy the drawing. Right-click a moved name (press and hold on a touchscreen) for <strong>Reset Name Position</strong>; <strong>Reset Layout</strong> (Settings, in the menu) puts everything back.</li>
+        </ul>
+        <h3>Route</h3>
+        <ul>
+          <li><strong>Double-click a router</strong> (double-tap on a touchscreen). The Routes tab adds a route: the destination network and the next hop, an address on a network this router is connected to.</li>
+          <li>Or use its <strong>Terminal</strong> tab, as on the lab VMs: <code>configure</code>, <code>set protocols static route 172.16.3.0/24 next-hop 172.16.2.1</code>, <code>commit</code>, <code>save</code>.</li>
+        </ul>
+        <h3>Test</h3>
+        <ul>
+          <li><strong>Double-click a PC</strong> to open its terminal and try <code>ping 8.8.8.8</code> or <code>traceroute 8.8.8.8</code>.</li>
+          <li><strong>Double-click a wire</strong> (or right-click it) to sniff it: every packet that crosses it is listed, with its addresses as they are on that wire, so you can see the edge router's NAT and the TTL counting down.</li>
+          <li>Terminals and sniffers float over the network so the balls stay in view. Drag one by its title bar, resize it from its corner, or press <strong>Dock</strong> to park it in the dock along the bottom; <strong>&#10697;</strong> on its tab floats it again. The &#9652; button opens and folds the dock, and its <strong>Topology Summary</strong> tab lists every device, its ports and its LANs.</li>
+          <li>Watch the balls: <span class="swatch req"></span> a request (a dot), <span class="swatch rep"></span> a reply (a ring), <span class="swatch nat"></span> a packet the edge router has translated (NAT, a dashed ring around it), <span class="swatch err"></span> a router saying it cannot deliver (a diamond), <span class="swatch ttl"></span> time to live running out (a triangle), <span class="swatch ospf"></span> OSPF talking between routers (a square). <strong>Animations</strong> in Settings slows them to a step at each device, or turns them off; <strong>Background Traffic</strong> turns off the ones nobody typed. A ball that fades out was lost. The ones nobody typed are real traffic too: DHCP when a PC gets its address, and OSPF's hellos every ten seconds.</li>
+          <li>A reply needs a route back too. A request that arrives but gets no answer usually means some router on the way back has no route to the sender's network.</li>
+        </ul>
+        <h3>The keyboard</h3>
+        <ul>
+          <li><strong>Tab</strong> goes through the toolbar, the network, each device on it and then each wire, and the windows. On the network itself the <strong>arrow keys</strong> pan and <strong>+</strong> and <strong>&#8722;</strong> zoom; the pan buttons beside Fit do the same.</li>
+          <li>On a device, <strong>Enter</strong> opens it and <strong>Shift+F10</strong> (or the Menu key) opens its menu: the sniffer for each of its LANs, and <strong>Move</strong>, which puts it where you next click or tap. The <strong>arrow keys</strong> move a device; <strong>Escape</strong> puts its card away.</li>
+          <li>On a wire, <strong>Enter</strong> sniffs it and <strong>Shift+F10</strong> opens its menu.</li>
+          <li><strong>Topology Summary</strong>, the second tab on the dock, lists every device, its ports and its LANs. <strong>Up</strong> and <strong>Down</strong> move through it, <strong>Right</strong> and <strong>Left</strong> open and close a device or a group, <strong>Enter</strong> opens a device or sniffs a port's or a LAN's wire, and <strong>Shift+F10</strong> opens its menu. The row you are on is picked on the network.</li>
+          <li>In a menu the arrow keys move between its items; on the router window's tabs and the dock's, Left and Right move between tabs. A window's title bar takes focus, and the arrow keys move the window. <strong>Escape</strong> closes what is open, and focus goes back where it was.</li>
+          <li>In a terminal, the Up and Down arrows step through what you typed, and <strong>Ctrl+C</strong> stops a command that is running.</li>
+        </ul>
+        <h3>OSPF networks</h3>
+        <ul>
+          <li><strong>Route by OSPF</strong> in the menu turns this on. A badge ending in <strong>+ OSPF</strong> means the routers learn their routes themselves. Only the edge router starts with a route, its default to the ISP.</li>
+          <li>On each router's <strong>Configuration</strong> tab, tick <strong>In OSPF</strong> for each interface (or in its Terminal: <code>set protocols ospf area 0 network 172.16.2.0/24</code>, then <code>commit</code>). Routers whose interfaces on a shared LAN are both in OSPF, in the same area and on the same subnet, become neighbours and share what they know.</li>
+          <li>Tick <strong>Advertise the default route</strong> on the edge router (<code>set protocols ospf default-information originate</code>) so the others learn the way to the Internet. <strong>Passive</strong> advertises a PC LAN without looking for neighbours on it.</li>
+          <li><code>show ip ospf neighbor</code> and <code>show ip ospf route</code> show what OSPF found; learned routes are the <code>O</code> lines in <code>show ip route</code>.</li>
+        </ul>
+        <h3>IPv6 networks</h3>
+        <ul>
+          <li><strong>IPv6</strong> in the menu steps Off (IPv4 only), On (IPv6 only) and Dual (IPv4 and IPv6). With IPv6 every LAN has an IPv6 /64, named after the LAN (LAN3 is <code>...:3::/64</code>), and each router needs IPv6 routes: the Routes tab's <strong>IPv6 Routes</strong>, or <code>set protocols static route6</code> in its Terminal. A badge ending in <strong>+ Dual Stack</strong> has IPv4 too; <strong>+ IPv6 Only</strong> has nothing else, and there every ping is IPv6.</li>
+          <li>A port's third label line is the end of its IPv6 address (<code>::1</code>). PCs make their own addresses (SLAAC) and use their router's <code>fe80::</code> address as their gateway: try <code>ip -6 a</code> and <code>ip -6 route</code>.</li>
+          <li>There is no NAT for IPv6: the edge router needs a route down to each LAN for the replies. In a dual stack network, test with <code>ping -6</code> and <code>traceroute -6</code>.</li>
+        </ul>
+        <h3>Grid networks</h3>
+        <ul>
+          <li><strong>Plan the IP Grid</strong> in the menu (&#9776;) turns this on for the network on screen and every new one. A level badge ending in <strong>+ Grid</strong> means you plan the addressing too. Open the <strong>IP Grid</strong>: for each LAN, enter a network number and prefix inside your block, with at least the addresses it needs, and its gateway. The rest of the row fills in.</li>
+          <li>The LAN boxes and the router addresses follow your grid. A LAN whose row is not right yet has no addresses, so nothing crosses it. The goal list counts each LAN's row as well as the paths.</li>
+        </ul>
+        <h3>Share</h3>
+        <ul>
+          <li>The <strong>code</strong> beside the level names this network; anyone who opens it gets the same network. Your work on it is saved in this browser.</li>
+          <li><strong>Scenarios</strong> in the toolbar picks a practice network (new numbers each time), one of the routing exercises from the handout, with the handout's own numbers, a topology (star, bus, ring, partial or full mesh, or hybrid), or a generated network (a new shape each time, Simple to Large); the exercises end with the handout itself, a PDF to download. <strong>Load a Code</strong> in the menu opens a code you were given.</li>
+          <li>In a ring or a mesh some LANs can be reached two ways: any routes that work are right, but two routers sending a network to each other make a loop (Time to live exceeded).</li>
+          <li>An <strong>assignment link</strong> (the Link button beside a practice network in Scenarios) gives each student who opens it a network of their own at that level.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <div id="sr-status" class="sr-only" role="status" aria-live="polite"></div>
+
+  <script src="src/rng.js"></script>
+  <script src="src/net.js"></script>
+  <script src="src/scenarios.js"></script>
+  <script src="src/levels.js"></script>
+  <script src="src/codes.js"></script>
+  <script src="src/gen.js"></script>
+  <script src="src/engine.js"></script>
+  <script src="src/model.js"></script>
+  <script src="src/show.js"></script>
+  <script src="src/render.js"></script>
+  <script src="src/packets.js"></script>
+  <script src="src/sniff.js"></script>
+  <script src="src/traffic.js"></script>
+  <script src="src/term.js"></script>
+  <script src="src/win.js"></script>
+  <script src="src/summary.js"></script>
+  <script src="src/iz-about.js"></script>
+  <script src="src/theme.js"></script>
+  <script src="src/scenfile.js"></script>
+  <script src="src/builder.js"></script>
+  <script src="src/ui.js"></script>
+  <script src="src/app.js"></script>
+</body>
+</html>

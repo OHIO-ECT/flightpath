@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FlightPath Faculty Guide</title>
+<link rel="stylesheet" href="../../docs.css">
+<link rel="icon" type="image/png" sizes="32x32" href="../images/favicon-32.png">
+</head>
+<body>
+<header class="page-header">
+  <a class="back-link" href="index.html">&larr; Docs index</a>
+  <h1>Faculty Guide</h1>
+  <p class="subtitle">Choosing a level, handing out a network, what a student's work is and where it lives, and what to collect.</p>
+</header>
+
+<nav class="toc" aria-label="Table of contents">
+  <details open>
+    <summary>On this page</summary>
+    <ul>
+      <li><a href="#what-it-teaches">What it teaches</a></li>
+      <li><a href="#levels">The levels</a></li>
+      <li class="toc-sub"><a href="#routes-needed">The routes each level needs</a></li>
+      <li class="toc-sub"><a href="#topologies">Topologies</a></li>
+      <li><a href="#exercises">The handout exercises</a></li>
+      <li><a href="#grid">Grid networks</a></li>
+      <li><a href="#ospf">OSPF networks</a></li>
+      <li><a href="#ipv6">IPv6 networks</a></li>
+      <li><a href="#projector">On a projector, and for less motion</a></li>
+      <li><a href="#codes">Network codes</a></li>
+      <li class="toc-sub"><a href="#one-code">One network for the whole class</a></li>
+      <li class="toc-sub"><a href="#assignment-links">A network for each student</a></li>
+      <li><a href="#addressing">How the addresses are chosen</a></li>
+      <li class="toc-divider"><a href="#student-work">Where a student's work lives</a></li>
+      <li class="toc-sub"><a href="#collecting">What to collect</a></li>
+      <li class="toc-sub"><a href="#checking">Checking a student's routes</a></li>
+      <li><a href="#builder">Editing and adding scenarios</a></li>
+      <li class="toc-sub"><a href="#builder-file">Saving: the scenarios file</a></li>
+      <li><a href="#in-class">In class</a></li>
+      <li><a href="#coming">Coming next</a></li>
+    </ul>
+  </details>
+</nav>
+
+<main class="doc-body">
+
+<h2 id="what-it-teaches">What it teaches</h2>
+<p>FlightPath teaches IPv4 static routing on the networks the ITS 2300 exercises draw. Every router starts with its interface addresses, its default route and its DNS server already set, so the only thing a student has to supply is the static routes that lead back down the tree. The forwarding is real: longest match, connected before static, an inactive route when the next hop is not on a connected network, NAT at the edge router, and replies that need their own route home. The balls on the wires and the sniffers replay exactly what the route tables do, so a student can see where a packet goes and where it stops.</p>
+<p>Routes go in either way: on a router's Routes tab, or in its Terminal tab with the VyOS commands the lab routers use (<code>configure</code>, <code>set protocols static route &lt;network&gt;/&lt;prefix&gt; next-hop &lt;address&gt;</code>, <code>commit</code>, <code>save</code>). The PCs answer like Linux hosts: <code>ping</code>, <code>traceroute</code>, <code>ip a</code>, <code>ip route</code>, <code>nslookup</code>.</p>
+
+<h2 id="levels">The levels</h2>
+<table>
+  <thead><tr><th>Level</th><th>The network</th></tr></thead>
+  <tbody>
+    <tr><td>L1 Basic</td><td>The BASIC drawing: an edge router (R1), an inner router (R2) on an interconnect LAN, and one LAN with a PC on R2.</td></tr>
+    <tr><td>L2 Two LANs</td><td>The BASIC network plus a LAN with a PC on the edge router.</td></tr>
+    <tr><td>L3 Three LANs</td><td>Exercise 1: a LAN on the edge router and two LANs on the inner router.</td></tr>
+    <tr><td>L4 Three Routers</td><td>Exercise 4: a third router (R3) below the second on its own interconnect: four LANs with a PC each, and two interconnects.</td></tr>
+    <tr><td>L5 Many Routers</td><td>The Static-Routing-Many-1 drawing: R1 above R2, R3 and R4, and R5 to R9 below them, linked across each row and down; a PC under each bottom router, and servers SRV1 and SRV2 off R2 and R4. Fourteen links, six of them closing loops. Ports are named by where they sit (eth0 up, eth1 left, eth2 down, eth3 right, eth4 the server), as R1's are in the drawing.</td></tr>
+    <tr><td>Generated Simple</td><td>Two routers, as L1 Basic: the edge router and one below it on an interconnect. The router below always has a LAN and the edge router sometimes one of its own, so most are one or two LANs, placed by the code.</td></tr>
+    <tr><td>Generated Small</td><td>Three routers in a shape drawn from the code: a chain of three, or two with a branch.</td></tr>
+    <tr><td>Generated Medium</td><td>Four or five routers: a chain of three or four, with up to two branches.</td></tr>
+    <tr><td>Generated Large</td><td>Six or seven routers: a chain of four or five with branches off it, up to ten PCs.</td></tr>
+  </tbody>
+</table>
+<p>The generated sizes grow the exercises' drawing larger: a chain of routers down the middle, each with a LAN to its left and one to its right and an interconnect to the router below, and some with a <strong>branch</strong>, a router of its own to the right with one LAN behind it. A router with a branch and the chain going on below it needs routes with two different next hops, the step the four drawn levels never ask for. The shape, like the numbers, comes from the code, so a code still names one network for everyone and an assignment link (<code>FPO-60</code>, say) still gives each student their own.</p>
+<p>Scenarios is four flyouts: <strong>Practice Networks</strong> (L1 to L5), <strong>Exercises</strong>, <strong>Topologies</strong> and <strong>Generated Networks</strong> (Simple first). L5's answer is 85 routes, the shortest way to every LAN; any routes that make every path work are right. Servers count as PCs: every path to and from them is a goal.</p>
+<p>In every level the IP Grid is filled in and every router's addresses and gateway are set, unless <strong>Plan the IP Grid</strong> is on in the menu: then the student plans the addressing first. See <a href="#grid">Grid networks</a>.</p>
+
+<h3 id="routes-needed">The routes each level needs</h3>
+<p>The plain answer is one static route per LAN below each router, toward the next router down. The default routes already lead up the tree, so nothing points up.</p>
+<table>
+  <thead><tr><th>Level</th><th>R1</th><th>R2</th><th>Routes</th></tr></thead>
+  <tbody>
+    <tr><td>L1</td><td>LAN3 via R2</td><td>none</td><td>1</td></tr>
+    <tr><td>L2</td><td>LAN3 via R2</td><td>none</td><td>1</td></tr>
+    <tr><td>L3</td><td>LAN2 and LAN3 via R2</td><td>none</td><td>2</td></tr>
+    <tr><td>L4</td><td>LAN3, LAN4, LAN5 and LAN6 via R2</td><td>LAN6 via R3</td><td>5</td></tr>
+  </tbody>
+</table>
+<p>The handout exercises have their answers in <a href="#exercises">their own table</a>. A generated network's answer follows the same rule (one route per LAN below each router, toward the next router down), so it differs from network to network; open the student's code to see the shape.</p>
+<p>"Via R2" means R2's address on the LAN it shares with R1. Paths judges what works, not how it was written, so a summary route that covers several LANs lying the same way is accepted, and so is any other set of routes that delivers every path. In L4, R1's route to LAN5 (the interconnect between R2 and R3) is not needed for any path, because no PC lives there; it is needed for a ping from a PC on LAN1 to R3's eth0, which makes it a good question to ask.</p>
+
+<h3 id="topologies">Topologies</h3>
+<p>The <strong>Topologies</strong> flyout in Scenarios holds six practice levels drawn as network shapes, each with numbers of its own from the code, and each with Plan the IP Grid and Route by OSPF if they are on.</p>
+<table>
+  <thead><tr><th>Level</th><th>The network</th><th>What it asks</th></tr></thead>
+  <tbody>
+    <tr><td>L9 Star</td><td>The edge router as a hub, a router and a LAN at the end of each of three spokes.</td><td>Three routes on the hub, one per spoke; the spokes need only their defaults.</td></tr>
+    <tr><td>L10 Bus</td><td>One shared LAN with four routers on it: the gateway and three below it, each with a LAN.</td><td>Three next hops on one network, from the gateway; seven routes in all.</td></tr>
+    <tr><td>L11 Ring</td><td>Four routers in a square, each link an interconnect, a LAN on each router.</td><td>Two ways round to every LAN: any working answer is right, and two routers that disagree make a loop.</td></tr>
+    <tr><td>L12 Partial Mesh</td><td>Six routers in two rows, every neighbour linked.</td><td>Two or three ways to most LANs; the shortest is about 27 routes.</td></tr>
+    <tr><td>L14 Full Mesh</td><td>Four routers at the corners of a square, each linked to every other: the four sides and the two diagonals.</td><td>Every LAN one router away; 15 routes, each straight to that LAN's router.</td></tr>
+    <tr><td>L13 Hybrid</td><td>A ring core with a star off one corner and a bus off another.</td><td>Every kind of path at once.</td></tr>
+  </tbody>
+</table>
+<p>In a ring or a mesh one link closes each loop. FlightPath's answer key routes each LAN the shortest way, and Paths accepts any routes that work. The default routes still climb toward the Internet along one tree, so the loop is a choice a student makes, not a trap they start in. With Route by OSPF on, the routers find the shortest paths themselves, which makes the Ring a good first OSPF network: unplug a link (take its interface out of OSPF) and watch the routes go the other way round.</p>
+
+<h2 id="exercises">The handout exercises</h2>
+<p>The <strong>Exercises</strong> flyout in Scenarios holds the four networks of the routing exercises handout (ITS 2300 Day 1.1), each with the handout's own numbers and router names, opened by a fixed code: <code>FPX-1</code> to <code>FPX-4</code>. Everyone who opens one gets the same network, so a student can work the worksheet and then check every answer here; the Link button beside each copies its link. The flyout ends with <strong>Download the Handout (PDF)</strong>, the handout itself (<code>docs/ipv4-static-routing-exercises.pdf</code>, saved as IPv4 Static Routing Exercises.pdf). It is the handout as printed, so Exercise 1's WAN still reads /24 and Exercise 4's LAN5 range still ends at 10.76.7.254; the readings below say how FlightPath takes them.</p>
+<table>
+  <thead><tr><th>Exercise</th><th>The network</th><th>The routes it needs</th></tr></thead>
+  <tbody>
+    <tr><td>1 (<code>FPX-1</code>)</td><td>LAN1 172.159.169.128/25 on VyOS-1; LAN2 172.159.168.0/24 and LAN3 172.159.169.0/25 on VyOS-2; interconnect LAN4 172.159.170.0/26</td><td>VyOS-1: LAN2 and LAN3 via 172.159.170.1</td></tr>
+    <tr><td>2 (<code>FPX-2</code>)</td><td>LAN1 192.168.28.0/24 on VyOS-1; LAN4 192.168.31.0/24 and LAN3 192.168.30.0/24 on VyOS-2; interconnect LAN2 192.168.29.0/24; WAN 180.111.249.168/30</td><td>VyOS-1: LAN3 and LAN4 via 192.168.29.1 (or 192.168.30.0/23)</td></tr>
+    <tr><td>3 (<code>FPX-3</code>)</td><td>LAN1 172.4.121.0/24 and LAN5 172.4.125.0/24 on VyOS-1; LAN4 172.4.67.0/24 and LAN3 172.4.66.0/24 on VyOS-2; interconnect LAN2 172.4.122.0/24; WAN 157.152.45.92/30</td><td>VyOS-1: LAN3 and LAN4 via 172.4.122.1 (or 172.4.66.0/23)</td></tr>
+    <tr><td>4 (<code>FPX-4</code>)</td><td>LAN1 10.76.1.0/24 on VyOS-1; LAN4 10.76.4.0/24 and LAN3 10.76.5.0/24 on VyOS-2; LAN6 10.76.7.0/24 on VyOS-3; interconnects LAN2 10.76.2.0/24 and LAN5 10.76.6.0/24; WAN 145.50.150.172/30</td><td>VyOS-1: LAN3 to LAN6 via 10.76.2.1 (or 10.76.4.0/22); VyOS-2: LAN6 via 10.76.6.1</td></tr>
+  </tbody>
+</table>
+<p>The default routes are already in place: VyOS-1's to the ISP, each inner router's to the gateway of the interconnect above it (the LAN's last usable address; the router below takes the first). Where the handout leaves an address out, FlightPath's conventions fill it in, and three readings were needed:</p>
+<ul>
+  <li>Exercise 1's WAN is printed as 132.235.205.0/24, but its usable range (.1 to .126) is a /25, so it is a /25, with the gateway at .126 and VyOS-1 at .4 as printed.</li>
+  <li>Exercise 4 prints LAN5's usable range as 10.76.6.1 to 10.76.7.254; 10.76.6.0/24 ends at .6.254, and LAN6 is 10.76.7.0/24, so it is read as the /24.</li>
+  <li>The /30 WANs of Exercises 2 to 4 do not say which end is the ISP's; FlightPath puts the ISP at the last usable address and VyOS-1 at the first.</li>
+</ul>
+
+<h2 id="grid">Grid networks</h2>
+<p>Turn on <strong>Plan the IP Grid</strong> in the menu (&#9776;) before choosing a practice network or copying its link (turning it on also switches the network on screen), and the network comes with an empty IP Grid. The student gets the parent block and what each LAN needs (usable addresses, the gateway included; an interconnect needs 2), and enters each LAN's network number and prefix and its gateway. The LAN boxes relabel and the routers take their addresses from the grid, so a wrong grid shows up as broken paths, and each LAN's row is a goal beside the paths. The level badge reads, for example, <strong>L3 Three LANs + Grid</strong>.</p>
+<ul>
+  <li>Any plan is accepted that keeps every LAN inside the block, on its own boundary, without overlaps, big enough for its need, with a usable gateway. A row that breaks a rule says which rule; a LAN that is too small is still used (it works on the wire) but its row is not done.</li>
+  <li>Each LAN's need is one its generated prefix holds and the next prefix down does not, so the tightest plan uses the same prefixes as the generated network; interconnects need 2, so a /30 is the tightest.</li>
+  <li>The router that is a LAN's gateway takes the gateway address; a router reached through the LAN takes the first usable address (the last, if the gateway is the first). Inner routers' default routes follow the grid until the student sets one.</li>
+  <li>Because plans differ, the static routes differ too: check a student's routes against their own grid, not against the table above.</li>
+</ul>
+
+<h2 id="ospf">OSPF networks</h2>
+<p>Turn on <strong>Route by OSPF</strong> in the menu and the network routes by OSPF instead of static routes: only the edge router starts with a route (its default to the ISP), and the student turns OSPF on, router by router, on the Configuration tab or with the VyOS commands (<code>set protocols ospf area 0 network &lt;network&gt;/&lt;prefix&gt;</code>, <code>default-information originate</code> on the edge router, <code>interface &lt;ethN&gt; passive</code>, <code>parameters router-id</code>). It works on any practice or generated network, with or without Grid; codes carry it (<code>FPO-32</code> is L3 with OSPF, <code>FPO-33</code> with Grid too).</p>
+<ul>
+  <li><strong>The answer:</strong> every router's interfaces in area 0 (the WAN may stay out) and default-information originate on the edge router. Passive on the PC LANs is good practice and changes nothing that Paths checks.</li>
+  <li><strong>What FlightPath models:</strong> adjacencies between routers whose interfaces on a shared LAN are both in OSPF, in the same area and the same subnet, neither passive; every router advertising its OSPF interfaces' networks; SPF with a cost of 10 a link (<code>[110/20]</code> for a network one router away); the default as an external route; connected, then static, then OSPF for the same prefix. Areas are not joined: a link with a different area at each end forms no adjacency, which is the lesson, not multi-area design.</li>
+  <li><strong>On the wires:</strong> OSPF's own packets ride as gold balls and show in a sniffer: hellos every ten seconds on each interface in OSPF that is not passive, the Hello, DB Description, LS Request, LS Update and LS Acknowledge exchange when two routers become neighbours, and an LS Update flooded and acknowledged when a router's networks change. DHCP shows the same way in every network, as each PC gets its address. Sniff an interconnect and put the second router's interface in OSPF to watch an adjacency form.</li>
+  <li><strong>Good questions to ask:</strong> why the inner PCs reach each other but not 8.8.8.8 before the edge router originates its default; what <code>show ip ospf neighbor</code> shows after one end of an interconnect is put in area 1; why making an interconnect passive breaks routing but making a PC LAN passive does not.</li>
+</ul>
+
+<h2 id="ipv6">IPv6 networks</h2>
+<p>The menu's <strong>IPv6</strong> item steps <strong>Off</strong> (IPv4 only), <strong>On</strong> (IPv6 only) and <strong>Dual</strong> (dual stack). Dual keeps everything IPv4 as it was and gives every LAN a /64 of a /48 site in 2001:db8::/32, the documentation range, as well; it works on any practice or generated network, with Grid, OSPF or both. On is IPv6 alone: no IPv4 addresses, routes or paths, DNS over IPv6, and neither Grid nor OSPF (both are IPv4's in FlightPath, so On turns them off). Codes carry it (<code>FPO-34</code> is L3 dual stack, <code>FPO-36</code> with OSPF too, <code>FPO-3C</code> L3 IPv6 only). A handout exercise stays IPv4.</p>
+<ul>
+  <li><strong>The addressing:</strong> each LAN's /64 is numbered as the LAN is (LAN3 is <code>2001:db8:site:3::/64</code>), so the prefixes read off the drawing. A gateway port is ::1, the routers below it on an interconnect ::2 and up, the WAN is the ISP's own /64 with the ISP at ::1 and the edge router at ::2. PCs take SLAAC addresses (the /64 and their MAC's EUI-64) and a default route by way of their router's link-local address. The IPv6 addresses are generated, never edited, so the Grid option plans IPv4 only.</li>
+  <li><strong>The answer:</strong> the same routes as IPv4's, in IPv6: each router a route to each /64 it is not on, toward a neighbour's global address. The default routes are already there, as in IPv4. With OSPF on, OSPF routes IPv4 and the IPv6 routes are static.</li>
+  <li><strong>The lesson IPv4 hid:</strong> there is no NAT66. The ISP routes the site's /48 to the edge router, so a reply from the Internet arrives addressed to the PC itself, and the edge router needs routes down to every LAN. A class that has done the IPv4 version sees the return path from the Internet for the first time.</li>
+  <li><strong>The commands:</strong> <code>set protocols static route6 &lt;prefix&gt; next-hop &lt;address&gt;</code> and <code>show ipv6 route</code> on the routers (VyOS 1.4 and FRR); <code>ping -6</code>, <code>traceroute -6</code>, <code>ip -6 a</code> and <code>ip -6 route</code> on the PCs. DNS travels over IPv4, as on a dual-stack host, and answers with the IPv6 address for <code>-6</code>. A link-local next hop is refused, since it would need its interface named.</li>
+  <li><strong>Good questions to ask:</strong> why <code>ping -6</code> to the Internet fails from every PC until the edge router has routes down, when the IPv4 ping did not need them; what the PC's address has in common with its MAC; why the PC's gateway starts <code>fe80::</code>.</li>
+</ul>
+<p>In the Scenario Builder, <code>{cidr6}</code> and <code>{gateway6}</code> put a LAN's IPv6 numbers in its own text; a line with one shows only in an IPv6 network. Try It, with IPv6 at Dual or On, shows how a drawing looks with the extra line in each LAN box and the third line on each port label.</p>
+
+<h2 id="projector">On a projector, and for students who need less motion</h2>
+<p>Settings in the menu has <strong>Animations</strong> (Full, Reduced, Off) and <strong>Background Traffic</strong> (On, Off). Reduced shows each packet on one wire at a time without sliding, which is easier to follow on a projector and kinder to anyone who needs less motion. FlightPath starts at Full, and a choice is kept in that browser. Off draws no balls at all, and Background Traffic Off stops DHCP and the OSPF hellos; the terminals and the sniffers still show everything. Everything also works by keyboard (the student guide's With the keyboard section), and a student with a screen reader can walk the network in the dock's <strong>Topology Summary</strong>, a list of every device, its ports and its LANs.</p>
+
+<h2 id="codes">Network codes</h2>
+<p>A network code, such as <code>FP1-10A7K3QZ</code>, names a network: the level, the options (the second character after the dash: <code>0</code> plain, <code>1</code> Grid, <code>2</code> OSPF, <code>4</code> IPv6 dual stack, added together, so <code>3</code> is Grid and OSPF and <code>7</code> all three, and <code>C</code> IPv6 only), and a seed that sets every address. Anyone who opens it gets the same routers, the same addresses and the same layout. It never carries anyone's routes. A handout exercise's code is fixed instead: <code>FPX-1</code> to <code>FPX-4</code>. Open <strong>Scenarios</strong> from the toolbar or the level badge to choose a network, and <strong>Load a Code</strong> in the menu to open one by its code.</p>
+
+<h3 id="one-code">One network for the whole class</h3>
+<p>Choose a practice network in <strong>Scenarios</strong>, then copy the code from the toolbar (click it) or <strong>Copy Link to This Network</strong> from the menu's <strong>Share</strong> flyout. Every student who opens that link works the same network, which suits a worked example, a quiz with one answer key, or a class discussion where everyone points at the same addresses. Students can of course copy each other's routes.</p>
+
+<h3 id="assignment-links">A network for each student</h3>
+<p>The <strong>Link</strong> button beside a practice network in Scenarios (or <strong>Copy Assignment Link</strong> in the menu's Share flyout, for the level on screen) copies a link ending in an assignment code such as <code>#FPO-30</code> (or <code>#FPO-31</code> with Plan the IP Grid on; the Link buttons follow the menu's switches). Opening it mints a fresh network code at that level and puts it in the student's address bar, so each student gets different numbers and nobody can paste in a neighbour's routes. A banner tells the student that the network is theirs and that the link in the address bar brings them back to it; their own reloads keep it.</p>
+
+<h2 id="addressing">How the addresses are chosen</h2>
+<p>The generator follows the exercises' conventions, so the networks look like the ones on the handouts:</p>
+<ul>
+  <li>The LANs are carved from one parent block, largest first, so the IP Grid reads as a Visual Subnet Calculator division. Sometimes the block is one size bigger than it needs to be, and the spare half shows in the grid as unused.</li>
+  <li>About half the networks use private space (10/8, 172.16/12, 192.168/16) and half use public space. Generated blocks never overlap Ohio University's own space or the Internet hosts a student pings.</li>
+  <li>The WAN is the ISP's network, separate from the block. The ISP's gateway is its last usable address, and the edge router takes a low one.</li>
+  <li>A LAN's gateway is its last usable address, a router reached through it takes the first usable, and a PC gets an address from its router's DHCP pool between the two. An interconnect may be as small as a /30.</li>
+  <li>Interfaces are named eth0, eth1 and so on, numbered as the exercise drawings number them.</li>
+</ul>
+
+<h2 id="student-work">Where a student's work lives</h2>
+<p>A student's routes and changes are saved in their own browser, under the network code, as they make them; the 25 most recently used networks are kept. Nothing is sent anywhere and there is no account or submission inside FlightPath. Opening the same code in another browser starts from the beginning.</p>
+
+<h3 id="collecting">What to collect</h3>
+<p>Because the work stays in the browser, collect evidence of it:</p>
+<ul>
+  <li>A screenshot of the open Paths list, all green, with the network code visible in the toolbar.</li>
+  <li>The output of <code>show configuration commands</code> or <code>show ip route</code> from each router's Terminal tab, pasted as text.</li>
+  <li>A <code>traceroute</code> from one PC to another, or to 8.8.8.8, with a sentence on what each hop is.</li>
+  <li>For a deeper question, a sniffer capture on the WAN during a ping, and an explanation of why the source address differs from the PC's.</li>
+</ul>
+
+<h3 id="checking">Checking a student's routes</h3>
+<p>Open the student's network code; you get exactly their network. Enter their routes, from their pasted <code>show configuration commands</code> lines in each router's Terminal tab or on the Routes tab, and the Paths meter shows whether they work. Open it in a private window, or use <strong>Start This Network Over</strong> afterwards, so your own copy of their work does not linger.</p>
+
+<h2 id="builder">Editing and adding scenarios</h2>
+<p>Open FlightPath at <code>#edit</code> (<code>https://www.its.ohio.edu/tools/flightpath/#edit</code>) for the <strong>Scenario Builder</strong>. Nothing in FlightPath's menus leads there. Pick a scenario in its toolbar, or start one with <strong>New Practice</strong> (numbers from the code, like L1 to L4), <strong>New Exercise</strong> (fixed addresses, like the handout's) or <strong>Copy</strong>.</p>
+<ul>
+  <li><strong>Move things.</strong> Drag an icon, a device's name, a port label, a LAN box (its corner handles resize it, and a PC inside moves with it), a LAN's name or its Network Number lines. These are the defaults every student starts from; a student can still move things for themselves.</li>
+  <li><strong>Build.</strong> <strong>+ Router</strong>, <strong>+ PC</strong> (inside a LAN box, it is wired to that LAN) and <strong>+ LAN</strong> (drag out the box) add; <strong>Wire</strong> joins a router or a PC to a LAN: click the device, then the LAN. A new router goes straight to wiring: its first LAN is the one above it, toward the Internet.</li>
+  <li><strong>Name position and Text style</strong>, as ENE has them: select a router, a PC or a LAN and the panel shows the three by three Name position grid (round the icon, the middle cell on it, or inside the LAN's box) and Text style's Font (Sans, Serif, Mono) and Size. A device's <strong>Automatic</strong> puts its name wherever nothing covers it, as FlightPath does by default. A LAN's Text style covers its name and title. Dragging a name still places it anywhere; picking a position puts it back in a slot.</li>
+  <li><strong>A LAN's numbers</strong> are text you write, in the LAN's <strong>Numbers</strong> box (double-click the numbers on the canvas to get there): a line each, with fields in braces that fill in with each network's own numbers, since every code has numbers of its own. <code>{cidr}</code> is the network and prefix, <code>{first}</code> and <code>{last}</code> the usable range, then <code>{network}</code>, <code>{prefix}</code>, <code>{broadcast}</code>, <code>{mask}</code>, <code>{hosts}</code>, <code>{gateway}</code> (the ISP's on the WAN) and <code>{name}</code>; the chips under the box put one in where you are typing. The numbers have their own Font, Bold, Italic, Size and Align. <strong>Put the Numbers Back</strong> returns the usual lines. For an exercise the numbers are its own fixed ones.</li>
+  <li><strong>The panel</strong> shows what is selected: names, colours (thirteen for a LAN box: the drawn levels' seven, ENE's pink and teal, and lime, sky, indigo and tan), port names (eth0 and so on), a practice level's prefix choices, an exercise's networks, and, with nothing selected, the scenario's name, badge, description and where it sits in Scenarios.</li>
+  <li><strong>The check</strong> under the panel lists what is wrong (a router with no way up to the Internet, PCs on a LAN with no router, a prefix too small for what is wired to it, an exercise network that overlaps another) and, once nothing is, routes the scenario with its answer: every path should fail before the answer routes and work after them. The answer routes are listed, which makes an answer key. A loop (a ring) is noted, not an error.</li>
+  <li><strong>Undo</strong> and <strong>Redo</strong> (Ctrl+Z, Ctrl+Y) step through every change; <strong>Start Over from the File</strong> drops the draft (Undo brings it back). The draft is kept in this browser until you download it.</li>
+  <li><strong>Try It</strong> opens FlightPath on the draft in a new tab, so you can work a new scenario as a student would before anyone else sees it.</li>
+</ul>
+<p>Changing a practice level's LANs, devices, ports or prefix choices changes the network every one of its codes opens, codes already handed out included, and the check warns you. Moving, renaming and recolouring never do. To change the shape of a level students are using, copy it to a new level instead.</p>
+
+<h3 id="builder-file">Saving: the scenarios file</h3>
+<p><strong>Download</strong> writes <code>scenarios.js</code>, every scenario in one file. FlightPath is a set of files on the web server, so the page cannot save it for you: put it in the app's <code>src</code> folder (<code>W:\tools\flightpath\src</code>) in place of the one there. FlightPath uses it from the next reload, for everyone, so keep the old one beside it as a backup if you like. Download refuses while any scenario has an error.</p>
+
+<h2 id="in-class">In class</h2>
+<ul>
+  <li><strong>Show the return path.</strong> On L1, add nothing and ping 8.8.8.8 from PC3. Sniff the WAN: the request goes out translated and the reply comes back to R1, which has nowhere to send it. Add R1's route and ping again.</li>
+  <li><strong>Show a loop.</strong> Point a route on R1 at R2 and one on R2 back at R1 for a network neither has, then ping it: the ball circles until the time to live runs out, and traceroute shows the repeating addresses.</li>
+  <li><strong>Show an inactive route.</strong> Give a route a next hop two routers away. It is added, flagged inactive, and forwards nothing.</li>
+  <li><strong>Show longest match.</strong> In L3 or L4, replace two routes with one summary and watch the Paths meter stay green.</li>
+</ul>
+
+<h2 id="coming">Coming next</h2>
+<p>An IPv6 option is planned. A code handed out today keeps opening the same network after it arrives.</p>
+
+</main>
+
+<footer class="page-footer">
+  <p>FlightPath is an Izzy Tool at the Interactive Zone @ ECT. <a href="index.html">Docs index</a> &middot; <a href="../index.html">Open FlightPath</a></p>
+</footer>
+</body>
+</html>

@@ -1,0 +1,282 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>G1 grid levels</title>
+<style>iframe { width: 1400px; height: 1000px; border: 1px solid #ccc; }</style></head>
+<body>
+<pre id="out">running...</pre>
+<iframe id="app" title="application under test"></iframe>
+<script src="../src/rng.js"></script>
+<script src="../src/net.js"></script>
+<script src="../src/scenarios.js"></script>
+<script src="../src/levels.js"></script>
+<script src="../src/codes.js"></script>
+<script>
+// G1: grid networks. The code's grid bit, each LAN's need, the model
+// building the network from the student's grid (two different valid plans
+// both route once their answers are in), every message a wrong row gets,
+// saving, and the editor in the booted page. Over http, as f4.
+(function () {
+  var lines = [], pass = 0, fail = 0, errors = [];
+  function ok(label, cond, detail) {
+    if (cond) { pass++; lines.push('PASS ' + label); }
+    else { fail++; lines.push('FAIL ' + label + (detail ? ' :: ' + detail : '')); }
+  }
+  var KEYS = ['flightpath.welcome', 'flightpath.progress', 'flightpath.theme'];
+  function clean() { KEYS.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* storage off */ } }); }
+  function finish(err) {
+    if (err) { fail++; lines.push('FAIL threw :: ' + (err.stack || err)); }
+    clean();
+    document.getElementById('out').textContent =
+      lines.join('\n') + '\n\n' + (fail === 0 ? 'ALL ' + pass + ' PASS' : (fail + ' FAILED, ' + pass + ' passed'));
+    document.title = fail === 0 ? 'PASS ' + pass : 'FAIL ' + fail;
+  }
+  if (!/^https?:$/.test(location.protocol)) { lines.push('FAIL this harness needs http; run testing/sweep.py'); fail++; finish(); return; }
+  clean();
+  localStorage.setItem('flightpath.welcome', '1');
+  var C = window.FlightPath.codes;
+  var GRID3 = C.encode({ level: 3, opts: 1, seed: 424242 });
+  var frame = document.getElementById('app');
+  function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function waitReady(cb, tries) {
+    var w = frame.contentWindow, d = frame.contentDocument;
+    if (w && w.FlightPath && w.FlightPath.model && w.FlightPath.model.base() && d.querySelector('#layer-devices g.dev')) return cb(w, d);
+    if ((tries || 0) > 100) return finish(new Error('the page never finished booting'));
+    setTimeout(function () { waitReady(cb, (tries || 0) + 1); }, 50);
+  }
+  frame.addEventListener('load', function () { frame.contentWindow.addEventListener('error', function (e) { errors.push(e.message); }); });
+  frame.src = '../index.html#' + GRID3;
+
+  waitReady(function (w, d) {
+    var FP = w.FlightPath, M = FP.model, N = FP.net, fmt = N.formatAddr, $ = function (id) { return d.getElementById(id); };
+    function cidr(n, p) { return fmt(n) + '/' + p; }
+    function rows() { var o = {}; M.gridRows().forEach(function (r) { o[r.lan] = r; }); return o; }
+    function inner() { return M.base().lans.filter(function (l) { return l.kind !== 'wan'; }); }
+    function ifc(nw, dev, role, lan) {
+      var out = null;
+      nw.devById[dev].ifaces.forEach(function (f) { if (f.role === role && (!lan || f.lan === lan)) out = f; });
+      return out;
+    }
+    function routerFor(nw, lan, role) {
+      var out = null;
+      nw.devices.forEach(function (dv) { dv.ifaces.forEach(function (f) { if (f.lan === lan && f.role === role) out = dv; }); });
+      return out;
+    }
+    var L1, L2, bk;   // the first two LANs and the block, shared by the later steps
+    function applyAnswer() {
+      var sol = FP.gen.solution(M.effective());
+      Object.keys(sol).forEach(function (rid) { sol[rid].forEach(function (r) { M.addRoute(rid, cidr(r.network, r.prefix), fmt(r.via)); }); });
+    }
+    function allPaths() { return FP.engine.goals(M.effective()).every(function (g) { return g.ok; }); }
+    function failing() { return FP.engine.goals(M.effective()).filter(function (g) { return !g.ok; }).map(function (g) { return g.label + ' ' + g.status; }).join(', '); }
+    // The generated plan, as a student would type it.
+    function enterGenerated() {
+      var nw0 = FP.gen.build(M.info());
+      nw0.lans.forEach(function (l) {
+        if (l.kind === 'wan') return;
+        var gw = null;
+        nw0.devices.forEach(function (dv) { dv.ifaces.forEach(function (f) { if (f.lan === l.id && f.role === 'gw') gw = f.ip; }); });
+        M.setGrid(l.id, 'net', cidr(l.network, l.prefix));
+        M.setGrid(l.id, 'gw', fmt(gw));
+      });
+      return nw0;
+    }
+
+    Promise.resolve().then(function () {
+      lines.push('-- the code');
+      ok('the grid bit is 1, and a grid code round trips', C.OPT_GRID === 1 && FP.codes.decode(GRID3).opts === 1 && FP.codes.decode('FPO-31').opts === 1);
+      ok('an unknown option bit is still refused', !!FP.codes.decode('FP1-18ABCDEF').error && !!FP.codes.decode('FPO-38').error);
+      var plain = FP.gen.build(FP.codes.decode(C.encode({ level: 3, opts: 0, seed: 424242 })));
+      ok('the same seed with and without the grid bit are different networks', plain.block.network !== M.base().block.network || plain.lans[1].network !== M.base().lans[1].network);
+      var old = FP.gen.build(FP.codes.decode('FP1-10UNM2IJ')), byId = {};
+      old.lans.forEach(function (l) { byId[l.id] = cidr(l.network, l.prefix); });
+      ok('adding the needs stream moved no existing code\'s addresses', byId.LAN3 === '10.8.175.0/26' && byId.LAN4 === '10.8.175.64/28' && byId.WAN === '181.177.7.0/25', JSON.stringify(byId));
+
+      lines.push('-- needs');
+      var bad = [];
+      FP.levels.list.forEach(function (lv) {
+        for (var s = 0; s < 25; s++) {
+          var b = FP.gen.build(FP.codes.decode(C.encode({ level: lv.id, opts: 1, seed: 7000 + s })));
+          b.lans.forEach(function (l) {
+            if (l.kind === 'wan') { if (l.need !== null) bad.push(b.code + ' WAN'); return; }
+            if (l.kind === 'transit') {
+              var rs = b.devices.filter(function (d) { return d.ifaces.some(function (f) { return f.lan === l.id; }); }).length;
+              if (l.need !== Math.max(2, rs)) bad.push(b.code + ' ' + l.id + ' ' + l.need);
+              return;
+            }
+            if (!(l.need > N.usableCount(l.prefix + 1) && l.need <= N.usableCount(l.prefix))) bad.push(b.code + ' ' + l.id + ' /' + l.prefix + ' needs ' + l.need);
+          });
+        }
+      });
+      ok('a PC LAN needs more than the next prefix down holds and no more than its own; an interconnect needs one address per router on it (100 networks)', bad.length === 0, bad.slice(0, 5).join(' | '));
+
+      lines.push('-- a fresh grid network');
+      var nw = M.effective(), r1 = nw.devById.R1;
+      ok('it is a grid network', M.gridMode() && nw.grid);
+      ok('every LAN but the WAN is unplanned', nw.lans.every(function (l) { return l.kind === 'wan' ? l.network !== null : l.network === null; }));
+      ok('the routers have no addresses but on the WAN', nw.devices.every(function (dv) {
+        return dv.type !== 'router' || dv.ifaces.every(function (f) { return f.role === 'wan' ? f.ip !== null : f.ip === null; });
+      }));
+      ok('the PCs have no lease', nw.devices.every(function (dv) { return dv.type !== 'client' || dv.ifaces[0].ip === null; }));
+      ok('the edge router keeps its default route to the ISP; the inner router has none yet', r1.routes.length === 1 && r1.routes[0].prefix === 0 &&
+         r1.routes[0].via === ifc(nw, 'NET', 'isp').ip && nw.devById.R2.routes.length === 0);
+      ok('no path works, and no path to an unaddressed PC counts', FP.engine.goals(nw).every(function (g) { return !g.ok; }) &&
+         FP.engine.goals(nw).some(function (g) { return g.status === 'no-address'; }));
+
+      lines.push('-- the generated plan, typed in');
+      var nw0 = enterGenerated();
+      nw = M.effective();
+      ok('every row is done', M.gridRows().every(function (r) { return r.done; }), JSON.stringify(M.gridRows().map(function (r) { return [r.lan, r.netError, r.gwError, r.warn]; })));
+      var same = nw0.devices.every(function (d0) {
+        return d0.type === 'cloud' || d0.ifaces.every(function (f0) {
+          var f = null; nw.devById[d0.id].ifaces.forEach(function (x) { if (x.name === f0.name) f = x; });
+          return d0.type === 'client' ? N.align(f.ip, f.prefix) === N.align(f0.ip, f0.prefix) : f.ip === f0.ip && f.prefix === f0.prefix;
+        });
+      });
+      ok('the routers get the generated addresses, and the PCs land on the right LANs', same);
+      ok('the inner router\'s default route follows the grid', nw.devById.R2.routes.length === 1 && nw.devById.R2.routes[0].via === ifc(nw, 'R1', 'gw', 'LAN4').ip);
+      applyAnswer();
+      ok('with the answer\'s routes every path works', allPaths(), failing());
+
+      lines.push('-- a different valid plan');
+      M.resetAll();
+      // From the top of the block down, smallest first, interconnects as /30s, gateways at the first usable address.
+      var blk = M.base().block, top = blk.network + N.totalCount(blk.prefix), plan = {};
+      inner().slice().sort(function (a, b) { return (a.kind === 'transit' ? 30 : a.prefix) - (b.kind === 'transit' ? 30 : b.prefix); }).reverse().forEach(function (l) {
+        var p = l.kind === 'transit' ? 30 : l.prefix;
+        top = N.align(top - N.totalCount(p), p);
+        plan[l.id] = { network: top, prefix: p };
+        M.setGrid(l.id, 'net', cidr(top, p));
+        M.setGrid(l.id, 'gw', fmt(top + 1));
+      });
+      nw = M.effective();
+      ok('every row of the second plan is done', M.gridRows().every(function (r) { return r.done; }), JSON.stringify(M.gridRows().map(function (r) { return [r.lan, r.netText, r.netError, r.warn]; })));
+      ok('the LANs carry the student\'s numbers', inner().every(function (l) { return nw.lanById[l.id].network === plan[l.id].network && nw.lanById[l.id].prefix === plan[l.id].prefix; }));
+      var t = plan.LAN4;
+      ok('a gateway at the first usable address sends the router below it to the last', ifc(nw, 'R1', 'gw', 'LAN4').ip === t.network + 1 && ifc(nw, 'R2', 'peer', 'LAN4').ip === t.network + 2);
+      ok('the PCs get leases on the student\'s LANs', nw.devices.every(function (dv) {
+        return dv.type !== 'client' || (dv.ifaces[0].ip !== null && N.align(dv.ifaces[0].ip, plan[dv.ifaces[0].lan].prefix) === plan[dv.ifaces[0].lan].network &&
+          dv.ifaces[0].ip !== dv.gateway);
+      }));
+      applyAnswer();
+      ok('with that plan\'s routes every path works too', allPaths(), failing());
+      function r2Default() { return M.effective().devById.R2.routes.filter(function (r) { return r.prefix === 0; }); }
+      M.addRoute('R2', '203.0.113.0/24', fmt(t.network + 1));
+      M.setGrid('LAN4', 'gw', fmt(t.network + 2));
+      ok('with a static route of its own, R2\'s default route still follows the grid', r2Default().length === 1 && r2Default()[0].via === t.network + 2 &&
+         M.routes('R2').some(function (r) { return r.prefix === 24; }));
+      ok('and the router below now takes the first usable address', ifc(M.effective(), 'R2', 'peer', 'LAN4').ip === t.network + 1);
+      M.setGateway('R2', fmt(t.network + 2));
+      M.setGrid('LAN4', 'gw', fmt(t.network + 1));
+      ok('once the student sets the gateway it is theirs, and stays put when the grid moves', r2Default().length === 1 && r2Default()[0].via === t.network + 2);
+      M.removeRoute('R2', 0, 0, t.network + 2);
+      ok('and deleting it leaves none', r2Default().length === 0);
+
+      lines.push('-- wrong rows');
+      M.resetAll();
+      L1 = inner()[0]; L2 = inner()[1]; bk = M.base().block;
+      M.setGrid(L1.id, 'net', fmt(L1.network + 1) + '/' + L1.prefix);
+      var r = rows()[L1.id];
+      ok('an address that is not a network number names the one it is in', /is not a network number\. The \/\d+ it is in starts at /.test(r.netError) && r.network === null, r.netError);
+      M.setGrid(L1.id, 'net', '8.8.8.0/24');
+      ok('a network outside the block says so', /outside your block/.test(rows()[L1.id].netError), rows()[L1.id].netError);
+      M.setGrid(L1.id, 'net', fmt(bk.network) + '/31');
+      ok('a /31 has no room for hosts', /no room for hosts/.test(rows()[L1.id].netError));
+      M.setGrid(L1.id, 'net', fmt(N.align(bk.network, bk.prefix - 1)) + '/' + (bk.prefix - 1));
+      ok('a prefix bigger than the block says so', /bigger than your whole block/.test(rows()[L1.id].netError), rows()[L1.id].netError);
+      M.setGrid(L1.id, 'net', 'banana');
+      ok('text that is not a network asks for one, with an example', /Enter a network number and prefix, like /.test(rows()[L1.id].netError));
+      M.setGrid(L1.id, 'net', cidr(bk.network, bk.prefix + 1));
+      M.setGrid(L2.id, 'net', cidr(bk.network, bk.prefix + 2));
+      ok('two overlapping LANs are both wrong, each naming the other', /overlaps/.test(rows()[L1.id].netError) && /overlaps/.test(rows()[L2.id].netError) &&
+         M.effective().lanById[L1.id].network === null && M.effective().lanById[L2.id].network === null);
+      M.setGrid(L2.id, 'net', '');
+      M.setGrid(L1.id, 'net', cidr(bk.network, 30));
+      r = rows()[L1.id];
+      ok('too small still applies, with a warning, and the row is not done', /needs \d+ addresses; a \/30 has 2/.test(r.warn) && r.network !== null && !r.done &&
+         M.effective().lanById[L1.id].network === bk.network, r.warn);
+      M.setGrid(L1.id, 'net', cidr(L1.network, L1.prefix));
+      M.setGrid(L1.id, 'gw', fmt(L1.network + N.totalCount(L1.prefix) + 5));
+      r = rows()[L1.id];
+      var gwR = routerFor(M.effective(), L1.id, 'gw');
+      ok('a gateway off the LAN says which addresses are usable, and the router gets none', /is not a usable address on .* to /.test(r.gwError) &&
+         ifc(M.effective(), gwR.id, 'gw', L1.id).ip === null, r.gwError);
+      M.setGrid(L1.id, 'gw', 'router');
+      ok('a gateway that is not an address asks for one', /Enter the gateway as an address, like /.test(rows()[L1.id].gwError));
+      M.setGrid(L1.id, 'gw', fmt(L1.network));
+      ok('the network number is not a usable gateway', /is not a usable address/.test(rows()[L1.id].gwError));
+
+      lines.push('-- saving');
+      M.resetAll();
+      M.setGrid('LAN1', 'net', '  ' + cidr(L1.network, L1.prefix) + '  ');
+      M.setGrid('WAN', 'net', '1.2.3.0/24');
+      ok('entries are trimmed, and the WAN has no row', rows().LAN1.netText === cidr(L1.network, L1.prefix) && !rows().WAN && !!M.setGrid('WAN', 'net', 'x').error);
+      return delay(400);
+    }).then(function () {
+      var saved = JSON.parse(w.localStorage.getItem('flightpath.progress')).byCode[GRID3];
+      ok('the grid is saved with the network', saved && saved.grid && saved.grid.LAN1.net === M.gridRows()[0].netText, JSON.stringify(saved && saved.grid));
+      saved.grid.LAN2 = { net: 42, gw: 'x'.repeat(80) };
+      saved.grid.WAN = { net: '1.2.3.0/24' };
+      saved.grid.LAN9 = { net: '1.2.3.0/24' };
+      var store = JSON.parse(w.localStorage.getItem('flightpath.progress'));
+      store.byCode[GRID3] = saved;
+      w.localStorage.setItem('flightpath.progress', JSON.stringify(store));
+      FP.app.go('FP1-10UNM2IJ');
+      FP.app.go(GRID3);
+      var rr = rows();
+      ok('it comes back, and a number, an overlong entry, the WAN and an unknown LAN are dropped', rr.LAN1.netText !== '' && rr.LAN2.netText === '' &&
+         rr.LAN2.gwText === '' && !rr.WAN && !rr.LAN9);
+
+      lines.push('-- the page');
+      M.resetAll();
+      FP.app.go('FP1-10UNM2IJ');
+      FP.app.go(GRID3);
+      ok('the level badge says Grid and the meter counts goals', / \+ Grid$/.test($('level-badge').textContent) && /^Goals 0 of \d+$/.test(d.querySelector('[data-role="goal-text"]').textContent),
+         $('level-badge').textContent + ' / ' + d.querySelector('[data-role="goal-text"]').textContent);
+      ok('a fresh grid network opens with a banner pointing at the IP Grid', /This is a Grid network/.test($('banner').textContent) && !!$('banner').querySelector('[data-action="open-grid"]'));
+      ok('an unplanned LAN box says what it needs', Array.prototype.some.call(d.querySelectorAll('#layer-lans .lan[data-lan="LAN1"] text'), function (x) { return /^Needs \d+ addresses$/.test(x.textContent); }));
+      $('banner').querySelector('[data-action="open-grid"]').click();
+      ok('the banner opens the editor', !$('grid-modal').classList.contains('hidden') && d.querySelectorAll('#grid-body input.grid-in').length === inner().length * 2);
+      var inp = d.querySelector('#grid-body input[data-grid-lan="LAN1"][data-grid-field="net"]');
+      inp.value = cidr(L1.network, L1.prefix);
+      inp.dispatchEvent(new w.Event('change', { bubbles: true }));
+      var gwIn = d.querySelector('#grid-body input[data-grid-lan="LAN1"][data-grid-field="gw"]');
+      gwIn.focus();
+      return delay(50).then(function () { return gwIn; });
+    }).then(function () {
+      var rowEl = d.querySelector('#grid-body tr.grid-edit[data-lan="LAN1"]');
+      ok('a committed entry fills in its row', /\d+\.\d+\.\d+\.\d+ to \d+\.\d+\.\d+\.\d+/.test(rowEl.textContent));
+      ok('the LAN box follows the grid at once', Array.prototype.some.call(d.querySelectorAll('#layer-lans .lan[data-lan="LAN1"] text'), function (x) {
+        return x.textContent === 'Network Number: ' + cidr(L1.network, L1.prefix);
+      }));
+      var a = d.activeElement;
+      ok('the field you moved to keeps the focus through the redraw', a && a.dataset && a.dataset.gridLan === 'LAN1' && a.dataset.gridField === 'gw');
+      a.value = 'nope';
+      a.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      return delay(50);
+    }).then(function () {
+      ok('Enter commits, and the row shows its message', /Enter the gateway as an address/.test(d.querySelector('#grid-body').textContent) &&
+         d.querySelector('#grid-body tr.grid-edit[data-lan="LAN1"]').classList.contains('bad'));
+      d.querySelector('[data-action="close-grid"]').click();
+      $('goal-meter').click();
+      var first = d.querySelector('#goals-list li button');
+      ok('the goal list puts the grid rows first', /LAN1 in the IP Grid/.test(first.textContent) && first.getAttribute('data-action') === 'open-grid');
+      first.click();
+      ok('a grid goal opens the editor', !$('grid-modal').classList.contains('hidden') && /Plan Your LANs/.test($('grid-modal-title').textContent));
+      d.querySelector('[data-action="close-grid"]').click();
+      ok('the menu shows Plan the IP Grid on for a Grid network', d.querySelector('#menu [data-role="grid-state"]').textContent === 'On' &&
+         d.querySelector('#menu [data-action="toggle-grid"]').getAttribute('aria-pressed') === 'true');
+
+      lines.push('-- basic networks are unchanged');
+      FP.app.go(C.encode({ level: 2, opts: 0, seed: 99 }));
+      ok('a plain network is not a grid network, and its meter counts paths', !M.gridMode() && /^Paths /.test(d.querySelector('[data-role="goal-text"]').textContent) &&
+         d.querySelector('#grid-body') && (FP.ui.openGrid(), !d.querySelector('#grid-body input')));
+      d.querySelector('[data-action="close-grid"]').click();
+      M.setIface('R2', 'eth7', '');
+      var g3 = FP.engine.goals(M.effective()).filter(function (g) { return g.to === 'PC3'; })[0];
+      ok('clearing a router\'s LAN address makes the path to its PC fail as no-address (it used to count as working)', g3 && !g3.ok && g3.status === 'no-address', JSON.stringify(g3));
+      ok('no script errors in the page', errors.length === 0, errors.join(' | '));
+      finish();
+    }).catch(function (e) { finish(e); });
+  });
+})();
+</script>
+</body></html>

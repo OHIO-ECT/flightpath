@@ -1,0 +1,200 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>A2 topologies</title>
+<style>iframe { width: 1400px; height: 900px; border: 1px solid #ccc; }</style></head>
+<body>
+<pre id="out">running...</pre>
+<iframe id="app" title="application under test"></iframe>
+<script src="../src/rng.js"></script>
+<script src="../src/net.js"></script>
+<script src="../src/scenarios.js"></script>
+<script src="../src/levels.js"></script>
+<script src="../src/codes.js"></script>
+<script src="../src/gen.js"></script>
+<script src="../src/engine.js"></script>
+<script src="../src/model.js"></script>
+<script src="../src/scenfile.js"></script>
+<script>
+// A2: the topology scenarios, star, bus, ring, partial and full mesh (A3)
+// and hybrid. Each is a
+// practice level in the Topologies flyout; the loops are cross links; each
+// fails before its answer and works after it on many seeds, by static
+// routes, by OSPF and as a Grid network; the bus's four routers share one
+// network with addresses of their own; and two routers that disagree in a
+// ring make a loop the ping can see. Over http, for the flyout in the page.
+(function () {
+  var lines = [], pass = 0, fail = 0, errors = [];
+  function ok(label, cond, detail) {
+    if (cond) { pass++; lines.push('PASS ' + label); }
+    else { fail++; lines.push('FAIL ' + label + (detail ? ' :: ' + detail : '')); }
+  }
+  var KEYS = ['flightpath.welcome', 'flightpath.progress', 'flightpath.theme', 'flightpath.builder'];
+  function clean() { KEYS.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* storage off */ } }); }
+  function finish(err) {
+    if (err) { fail++; lines.push('FAIL threw :: ' + (err.stack || err)); }
+    clean();
+    document.getElementById('out').textContent =
+      lines.join('\n') + '\n\n' + (fail === 0 ? 'ALL ' + pass + ' PASS' : (fail + ' FAILED, ' + pass + ' passed'));
+    document.title = fail === 0 ? 'PASS ' + pass : 'FAIL ' + fail;
+  }
+  if (!/^https?:$/.test(location.protocol)) { lines.push('FAIL this harness needs http; run testing/sweep.py'); fail++; finish(); return; }
+  clean();
+  localStorage.setItem('flightpath.welcome', '1');
+  var FP = window.FlightPath, M = FP.model, net = FP.net, fmt = net.formatAddr;
+  var TOPO = FP.levels.list.filter(function (l) { return l.group === 'Topologies'; });
+  var LINKS = { Star: 0, Bus: 0, Ring: 1, 'Partial Mesh': 2, 'Full Mesh': 3, Hybrid: 1 };
+  function links(l) { var n = 0; l.devices.forEach(function (d) { d.ifaces.forEach(function (f) { if (f.role === 'link') n++; }); }); return n; }
+  function info(l, opts, seed) { return FP.codes.decode(FP.codes.encode({ level: l.id, opts: opts, seed: seed })); }
+  function fails() { return FP.engine.goals(M.effective()).filter(function (g) { return !g.ok; }); }
+  function answer(sol) {
+    Object.keys(sol).forEach(function (rid) { sol[rid].forEach(function (r) { M.addRoute(rid, fmt(r.network) + '/' + r.prefix, fmt(r.via)); }); });
+  }
+
+  try {
+    lines.push('-- the six');
+    ok('six topologies in the Topologies group: Star, Bus, Ring, Partial Mesh, Full Mesh, Hybrid', TOPO.map(function (l) { return l.id + ' ' + l.name; }).join() ===
+       '9 Star,10 Bus,11 Ring,12 Partial Mesh,14 Full Mesh,13 Hybrid');
+    ok('their badges read as the topology', TOPO.every(function (l) { return l.short === l.name + ' Topology' && l.badge === l.name; }));
+    ok('their codes open them: FP1-9 to FP1-E', ['9', 'A', 'B', 'C', 'E', 'D'].every(function (c, i) { var d = FP.codes.decode('FP1-' + c + '0ABCDEF'); return d.kind === 'net' && d.level === TOPO[i].id; }));
+    TOPO.forEach(function (l) {
+      var c = JSON.parse(JSON.stringify(l)), p = FP.scenfile.check(c, 'practice', null);
+      ok(l.name + ': passes the check, no error or warning', !p.some(function (x) { return x.level !== 'note'; }), p.map(function (x) { return x.text; }).join(' | '));
+      ok(l.name + ': ' + LINKS[l.name] + ' cross link' + (LINKS[l.name] === 1 ? '' : 's') + ', each a note', links(l) === LINKS[l.name] && p.filter(function (x) { return x.level === 'note'; }).length === LINKS[l.name]);
+    });
+
+    lines.push('-- routed three ways, 8 seeds each');
+    TOPO.forEach(function (l) {
+      var bad = { stat: [], ospf: [], grid: [] };
+      for (var seed = 1; seed <= 8; seed++) {
+        M.load(info(l, 0, seed * 104729));
+        var before = fails().length;
+        answer(FP.gen.solution(M.base()));
+        var f = fails();
+        if (!before || f.length) bad.stat.push(M.code() + ' ' + f.map(function (g) { return g.label + ' ' + g.status; }).join(', '));
+
+        M.load(info(l, 2, seed * 104729));
+        M.effective().devices.forEach(function (d) {
+          if (d.type !== 'router') return;
+          d.ifaces.forEach(function (x) { if (x.role !== 'wan') M.ospfNet(d.id, 0, fmt(net.align(x.ip, x.prefix)) + '/' + x.prefix, true); });
+          if (d.edge) M.ospfOriginate(d.id, 'on');
+        });
+        f = fails();
+        if (f.length) bad.ospf.push(M.code() + ' ' + f.map(function (g) { return g.label + ' ' + g.status; }).join(', '));
+
+        M.load(info(l, 1, seed * 104729));
+        M.base().lans.forEach(function (n) {
+          if (n.kind === 'wan') return;
+          M.setGrid(n.id, 'net', fmt(n.network) + '/' + n.prefix);
+          M.setGrid(n.id, 'gw', fmt(net.range(n).usableLast));
+        });
+        answer(FP.gen.solution(M.effective()));
+        f = fails();
+        if (f.length || M.gridRows().some(function (r) { return !r.done; })) bad.grid.push(M.code() + ' ' + f.map(function (g) { return g.label + ' ' + g.status; }).join(', '));
+      }
+      ok(l.name + ': its static answer fails before and works after', !bad.stat.length, bad.stat.slice(0, 2).join(' || '));
+      ok(l.name + ': OSPF on every interface and the default originated routes it', !bad.ospf.length, bad.ospf.slice(0, 2).join(' || '));
+      ok(l.name + ': as a Grid network, the planned grid and its answer route it', !bad.grid.length, bad.grid.slice(0, 2).join(' || '));
+      localStorage.removeItem(M.KEY);
+    });
+
+    lines.push('-- L5 Many Routers (S6)');
+    var l5 = FP.levels.get(5), ups = true, edge = 0;
+    ok('L5 is the Many Routers drawing: nine routers, five PCs, two servers, 21 LANs inside the WAN', l5 && !l5.generated && !l5.group && l5.short === 'L5 Many Routers' &&
+       l5.devices.filter(function (d) { return d.type === 'router'; }).length === 9 && l5.devices.filter(function (d) { return d.icon === 'server'; }).length === 2 &&
+       l5.devices.filter(function (d) { return d.type === 'client' && !d.icon; }).length === 5 && l5.lans.length === 22);
+    l5.devices.forEach(function (d) {
+      if (d.type !== 'router') return;
+      d.ifaces.forEach(function (f) { if ((f.role === 'wan' || f.role === 'peer') && f.name !== 'eth0') ups = false; if (f.role === 'wan') edge++; });
+    });
+    ok('every router\'s eth0 is its way up, as R1\'s is in the drawing', ups && edge === 1);
+    var l5bad = [];
+    for (var s5 = 1; s5 <= 6; s5++) {
+      M.load(info(l5, 0, s5 * 31337));
+      var b5 = fails().length;
+      answer(FP.gen.solution(M.base()));
+      if (!b5 || fails().length) l5bad.push(M.code());
+    }
+    ok('L5 fails before its answer and works after it, 6 seeds', !l5bad.length, l5bad.join(' '));
+    localStorage.removeItem(M.KEY);
+
+    lines.push('-- the bus, the ring and the full mesh');
+    var full = TOPO[4];
+    M.load(info(full, 0, 9090));
+    var fb = M.base(), owner = {};
+    fb.devices.forEach(function (d) { d.ifaces.forEach(function (x) { owner[x.ip] = d; }); });
+    var direct = true, fsol = FP.gen.solution(fb);
+    Object.keys(fsol).forEach(function (rid) {
+      fsol[rid].forEach(function (r) {
+        var lan = fb.lans.filter(function (x) { return x.network === r.network && x.prefix === r.prefix; })[0];
+        if (!lan || !owner[r.via].ifaces.some(function (x) { return x.lan === lan.id; })) direct = false;
+      });
+    });
+    ok('the full mesh: four routers, six links, and every answer route goes straight to the router on that LAN', fb.devices.filter(function (d) { return d.type === 'router'; }).length === 4 &&
+       fb.lans.filter(function (x) { return x.kind === 'transit'; }).length === 6 && direct);
+    localStorage.removeItem(M.KEY);
+    M.load(info(TOPO[1], 0, 4242));
+    var bus = M.effective().lanById.LAN2, rg = net.range(bus), ips = bus.members.map(function (m) { return M.effective().devById[m.dev].ifaces.filter(function (x) { return x.name === m.ifc; })[0].ip; });
+    ok('the bus: four routers on one network, the gateway at the last address and the three below it from the first up',
+       ips.length === 4 && ips[0] === rg.usableLast && ips[1] === rg.usableFirst && ips[2] === rg.usableFirst + 1 && ips[3] === rg.usableFirst + 2, ips.map(fmt).join(' '));
+    var sol = FP.gen.solution(M.base());
+    ok('R2 reaches each LAN below the bus through that LAN\'s own router: three next hops on one network', sol.R2.length === 3 &&
+       sol.R2.map(function (r) { return r.via; }).sort().join() === ips.slice(1).sort().join());
+
+    var ring = TOPO[2];
+    M.load(info(ring, 0, 777));
+    var base = M.base(), lan7 = base.lans.filter(function (x) { return x.id === 'LAN7'; })[0];
+    sol = FP.gen.solution(base);
+    var r4 = sol.R4.map(function (r) { return fmt(r.network) + '/' + r.prefix; });
+    ok('the ring: R4 reaches R3\'s LAN straight across the cross link, not round by R1', r4.indexOf(fmt(lan7.network) + '/' + lan7.prefix) >= 0);
+    answer(sol);
+    ok('with the answer every path works', !fails().length);
+    var on = function (dev, lan) { return base.devices.filter(function (d) { return d.id === dev; })[0].ifaces.filter(function (x) { return x.lan === lan; })[0].ip; };
+    var dest = fmt(lan7.network) + '/' + lan7.prefix;
+    M.removeRoute('R1', lan7.network, lan7.prefix);
+    M.addRoute('R1', dest, fmt(on('R2', 'LAN1')));
+    M.removeRoute('R2', lan7.network, lan7.prefix);
+    M.addRoute('R2', dest, fmt(on('R1', 'LAN1')));
+    var pc7 = M.effective().devById.PC7.ifaces[0].ip;
+    var st = FP.engine.ping(M.effective(), 'PC5', pc7).status;
+    ok('R1 and R2 each sending LAN7 to the other is a loop: the ping says Time to live exceeded', st === 'ttl', st);
+    localStorage.removeItem(M.KEY);
+  } catch (e) { finish(e); return; }
+
+  // ---- in the page: the flyout -----------------------------------------------------
+  var frame = document.getElementById('app');
+  frame.addEventListener('load', function () { frame.contentWindow.addEventListener('error', function (e) { errors.push(e.message); }); });
+  frame.src = '../index.html#FP1-10000001';
+  var tries = 0;
+  (function wait() {
+    var w = frame.contentWindow, d = frame.contentDocument;
+    if (!(w && w.FlightPath && w.FlightPath.model && w.FlightPath.model.base() && d.querySelector('#layer-labels g.dev-label'))) {
+      if (++tries > 120) { finish(new Error('the page never booted')); return; }
+      setTimeout(wait, 50);
+      return;
+    }
+    try {
+      var $ = function (id) { return d.getElementById(id); }, F = w.FlightPath;
+      lines.push('-- the Topologies flyout');
+      $('scen-btn').click();
+      var rows = function (id) { return Array.prototype.map.call(d.querySelectorAll('#' + id + ' .drawer-item-name'), function (x) { return x.textContent.replace(/\s*current$/, ''); }); };
+      ok('Scenarios has a Topologies flyout above Generated Networks, its six rows by name', !$('scen-topo-parent').classList.contains('hidden') &&
+         $('scen-topo-parent').nextElementSibling.id === 'scen-fly-parent' && rows('scen-topologies').join() === 'Star,Bus,Ring,Partial Mesh,Full Mesh,Hybrid', rows('scen-topologies').join());
+      ok('the practice list keeps L1 to L5 alone', rows('scen-practice').length === 5);
+      ok('it starts shut and opens beside the list', $('scen-topologies').classList.contains('hidden') &&
+         (d.querySelector('#scen-topo-parent .fly-btn').click(), !$('scen-topologies').classList.contains('hidden')));
+      d.querySelector('#scen-topologies [data-action="new-level"][data-level="11"]').click();
+      ok('a row opens a fresh network of that topology, its badge naming it', F.model.base().level === 11 && /^FP1-B0/.test(F.model.code()) &&
+         /Ring Topology/.test($('level-badge').textContent) && $('scen-drawer').classList.contains('hidden'));
+      $('scen-btn').click();
+      ok('and the flyout\'s row is marked current', /current/.test(d.querySelector('#scen-topo-parent .fly-btn').textContent));
+      ok('its Link copies an assignment, FPO-B0', !!d.querySelector('#scen-topologies [data-action="copy-assignment"][data-level="11"]'));
+      F.app.go('FP1-50ABCDEF');
+      var srv = d.querySelector('#layer-devices .dev[data-id="SRV1"] image');
+      ok('L5 opens from FP1-5..., its servers drawn with ENE\'s server icon', F.model.base().level === 5 && !!srv && /server-blue\.svg$/.test(srv.getAttribute('href')));
+      $('scen-btn').click();
+      ok('no script errors in the page', !errors.length, errors.join(' | '));
+      finish();
+    } catch (e) { finish(e); }
+  })();
+})();
+</script>
+</body></html>

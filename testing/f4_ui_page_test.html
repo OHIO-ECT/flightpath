@@ -1,0 +1,190 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>F4 ui page</title>
+<style>iframe { width: 1280px; height: 820px; border: 1px solid #ccc; }</style></head>
+<body>
+<pre id="out">running...</pre>
+<iframe id="app" title="application under test"></iframe>
+<script src="../src/rng.js"></script>
+<script src="../src/net.js"></script>
+<script src="../src/scenarios.js"></script>
+<script src="../src/levels.js"></script>
+<script src="../src/codes.js"></script>
+<script>
+// Drives the shipped page, booted for real, inside a same-origin iframe:
+// Getting Started on a first visit, terminals that float and dock, the
+// dock folding, sniffers on the wires and what they capture, the canvas
+// menu. That needs http (sweep.py serves the application folder): from
+// disk the browser refuses to let one file reach into another's document.
+(function () {
+  var lines = [], pass = 0, fail = 0, errors = [];
+  function ok(label, cond, detail) {
+    if (cond) { pass++; lines.push('PASS ' + label); }
+    else { fail++; lines.push('FAIL ' + label + (detail ? ' :: ' + detail : '')); }
+  }
+  var KEYS = ['flightpath.welcome', 'flightpath.progress', 'flightpath.theme'];
+  function clean() { KEYS.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* storage off */ } }); }
+  function finish(err) {
+    if (err) { fail++; lines.push('FAIL threw :: ' + (err.stack || err)); }
+    clean();
+    document.getElementById('out').textContent =
+      lines.join('\n') + '\n\n' + (fail === 0 ? 'ALL ' + pass + ' PASS' : (fail + ' FAILED, ' + pass + ' passed'));
+    document.title = fail === 0 ? 'PASS ' + pass : 'FAIL ' + fail;
+  }
+  if (!/^https?:$/.test(location.protocol)) {
+    lines.push('FAIL this harness needs http; run testing/sweep.py');
+    fail++;
+    finish();
+    return;
+  }
+  clean();
+  var CODE = window.FlightPath.codes.encode({ level: 1, opts: 0, seed: 42 });
+  var CODE2 = window.FlightPath.codes.encode({ level: 2, opts: 0, seed: 7 });
+  var frame = document.getElementById('app');
+  function waitReady(cb, tries) {
+    var w = frame.contentWindow, d = frame.contentDocument;
+    if (w && w.FlightPath && w.FlightPath.model && w.FlightPath.model.base() && d.querySelector('#layer-devices g.dev')) return cb(w, d);
+    if ((tries || 0) > 100) return finish(new Error('the page never finished booting'));
+    setTimeout(function () { waitReady(cb, (tries || 0) + 1); }, 50);
+  }
+  frame.addEventListener('load', function () {
+    frame.contentWindow.addEventListener('error', function (e) { errors.push(e.message); });
+  });
+  frame.src = '../index.html#' + CODE;
+
+  waitReady(function (w, d) {
+    var FP = w.FlightPath, U = FP.ui, fmt = FP.net.formatAddr;
+    function $(id) { return d.getElementById(id); }
+    function shown(id) { return !$(id).classList.contains('hidden'); }
+    function collapsed() { return d.body.classList.contains('bottom-collapsed'); }
+    function ptr(type, el, extra) {
+      var r = el.getBoundingClientRect(), o = { bubbles: true, cancelable: true, pointerId: 7, pointerType: 'mouse', button: 0,
+        clientX: r.left + r.width / 2, clientY: r.top + r.height / 2 };
+      for (var k in extra || {}) o[k] = extra[k];
+      el.dispatchEvent(new w.PointerEvent(type, o));
+    }
+    // A double-click as the canvas sees one: two quick press-and-release
+    // pairs. The canvas redraws between them, so the target is found again.
+    function dbl(sel) {
+      for (var i = 0; i < 2; i++) { var el = d.querySelector(sel); ptr('pointerdown', el); ptr('pointerup', el); }
+    }
+    function winFor(key) { return d.querySelector('.app-win[data-key="' + key + '"]'); }
+    function tabFor(key) { return d.querySelector('#dock-tabs .tab-item[data-key="' + key + '"]'); }
+    var nw = FP.model.effective();
+    var lan3 = nw.lanById.LAN3, r2e0 = nw.devById.R2.ifaces[0].ip, r1e1 = nw.devById.R1.ifaces[1].ip, r1e0 = nw.devById.R1.ifaces[0].ip;
+    var pc3 = nw.devById.PC3.ifaces[0].ip;
+
+    Promise.resolve().then(function () {
+      lines.push('-- first visit');
+      ok('the code in the hash loaded', FP.model.code() === CODE, FP.model.code());
+      ok('Getting Started opens on a first visit', shown('gs-modal'));
+      ok('it has the four steps and the logo', d.querySelectorAll('#gs-modal .gs-steps li').length === 4 && !!d.querySelector('#gs-modal img.gs-logo'));
+      d.querySelector('#gs-modal [data-action="close-gs"].btn-primary').click();
+      ok('Get Started closes it and remembers the visit', !shown('gs-modal') && w.localStorage.getItem('flightpath.welcome') === '1');
+      ok('a second look does not reopen it', U.gettingStarted(false) === false && !shown('gs-modal'));
+      ok('the favicon and the touch icon are the duck', !!d.querySelector('link[rel="icon"][href="images/favicon-32.png"]') &&
+         !!d.querySelector('link[rel="apple-touch-icon"][href="images/icon-180.png"]'));
+      ok('the dock starts folded', collapsed() && $('dock-tabs').children.length === 0);
+      ok('every wire has a hit line over it', d.querySelectorAll('#layer-links .link-hit').length === d.querySelectorAll('#layer-links .link').length &&
+         d.querySelectorAll('#layer-links .link').length === nw.links.length);
+
+      lines.push('-- a terminal floats, docks and floats again');
+      dbl('#layer-devices g.dev[data-id="PC3"] .dev-hit');
+      var win = winFor('pc:PC3');
+      ok('double-clicking a PC opens its terminal as a floating window', !!win && !!win.querySelector('.terminal') && !!U.terms().PC3);
+      ok('it opens unattached: the dock stays folded', collapsed() && !tabFor('pc:PC3'));
+      ok('the window has Dock and close buttons and a grip', !!win.querySelector('.win-dock') && !!win.querySelector('.win-close') && !!win.querySelector('.float-grip'));
+      var r = win.getBoundingClientRect();
+      ptr('pointerdown', win.querySelector('.float-head h2'));
+      win.querySelector('.float-head').dispatchEvent(new w.PointerEvent('pointermove', { bubbles: true, pointerId: 7, clientX: r.left + 60, clientY: r.top + 40 }));
+      win.querySelector('.float-head').dispatchEvent(new w.PointerEvent('pointerup', { bubbles: true, pointerId: 7 }));
+      var r2 = win.getBoundingClientRect();
+      ok('dragging the title bar moves it', r2.left !== r.left && r2.top !== r.top, r.left + ',' + r.top + ' -> ' + r2.left + ',' + r2.top);
+      U.terms().PC3.run('echo kept');
+      win.querySelector('.win-dock').click();
+      ok('Dock moves it into the dock as a tab', !winFor('pc:PC3') && !!tabFor('pc:PC3'));
+      ok('and docking opens the dock', !collapsed());
+      ok('the terminal kept its history', /kept/.test(U.terms().PC3.text()));
+      tabFor('pc:PC3').querySelector('.popout').click();
+      ok('the tab\'s pop-out floats it again', !!winFor('pc:PC3') && !tabFor('pc:PC3'));
+      ok('and with nothing docked the dock folds', collapsed());
+      ok('reopening a PC shows the same window', (function () { dbl('#layer-devices g.dev[data-id="PC3"] .dev-hit'); return d.querySelectorAll('.app-win[data-key="pc:PC3"]').length === 1; })());
+      d.querySelector('[data-action="toggle-bottom"]').click();
+      ok('the fold button opens the empty dock', !collapsed() && /Nothing is docked/.test($('bottom-empty').textContent));
+      d.querySelector('[data-action="toggle-bottom"]').click();
+      ok('and folds it again', collapsed());
+
+      lines.push('-- sniffers on the wires');
+      var hit = d.querySelector('#layer-links .link-hit[data-lan="LAN4"]');
+      ptr('pointermove', hit, { pointerId: 9 });
+      ok('hovering a wire shows its card', shown('tooltip') && /LAN4/.test($('tooltip').textContent) && /sniff it/.test($('tooltip').textContent), $('tooltip').textContent);
+      dbl('#layer-links .link-hit[data-lan="LAN4"]');
+      ok('double-clicking a wire opens a sniffer on it', !!winFor('sniff:LAN4') && !!U.sniffers().LAN4);
+      ok('the wire carries the sniffer mark', !!d.querySelector('#layer-links .sniff-mark[data-lan="LAN4"]') && !!d.querySelector('#layer-links .link.sniffed[data-lan="LAN4"]'));
+      ok('the capture is empty until a packet crosses', U.sniffers().LAN4.rows().length === 0 && /Waiting for packets/.test(winFor('sniff:LAN4').textContent));
+      FP.model.addRoute('R1', fmt(lan3.network) + '/' + lan3.prefix, fmt(r2e0));
+      return U.terms().PC3.run('ping -c 1 ' + fmt(r1e1));
+    }).then(function () {
+      var rows = U.sniffers().LAN4.rows();
+      ok('a ping across LAN4 is captured going and coming back', rows.length === 2, JSON.stringify(rows));
+      ok('the request: ICMP from the PC to R1, one hop down (TTL 63)', rows[0] && rows[0].proto === 'ICMP' && rows[0].src === fmt(pc3) && rows[0].dst === fmt(r1e1) &&
+         rows[0].ttl === 63 && /Echo \(ping\) request/.test(rows[0].info) && rows[0].way === 'R2 → R1', JSON.stringify(rows[0]));
+      ok('the reply: from R1 back toward the PC, TTL 64', rows[1] && rows[1].src === fmt(r1e1) && rows[1].dst === fmt(pc3) && rows[1].ttl === 64 && /reply/.test(rows[1].info),
+         JSON.stringify(rows[1]));
+      ok('the rows show in the table', winFor('sniff:LAN4').querySelectorAll('tbody tr').length === 2 && /2 packets/.test(winFor('sniff:LAN4').textContent));
+      winFor('sniff:LAN4').querySelector('tbody tr').click();
+      ok('a row opens its detail', /Time to Live: 63/.test(winFor('sniff:LAN4').querySelector('.sniff-detail').textContent));
+
+      U.openSniffer('WAN');
+      return U.terms().PC3.run('ping -c 1 8.8.8.8');
+    }).then(function () {
+      // B1: the edge router's own DHCP may still be on the wire; these checks are about the ping.
+      var rows = U.sniffers().WAN.rows().filter(function (x) { return x.proto !== 'DHCP'; });
+      ok('on the WAN the request leaves with R1\'s address (NAT)', rows[0] && rows[0].src === fmt(r1e0) && rows[0].dst === '8.8.8.8' && rows[0].nat,
+         JSON.stringify(rows[0]));
+      ok('and the reply comes back to it', rows[1] && rows[1].src === '8.8.8.8' && rows[1].dst === fmt(r1e0), JSON.stringify(rows[1]));
+      ok('LAN4 saw the same ping with the PC\'s own address', U.sniffers().LAN4.rows().some(function (x) { return x.dst === '8.8.8.8' && x.src === fmt(pc3) && !x.nat; }));
+      return U.terms().PC3.run('nslookup dns.google');
+    }).then(function () {
+      ok('a name lookup shows as DNS on the wire', U.sniffers().WAN.rows().some(function (x) { return x.proto === 'DNS' && /Standard query response .* A dns\.google A 8\.8\.8\.8/.test(x.info); }),
+         JSON.stringify(U.sniffers().WAN.rows().map(function (x) { return x.info; })));
+      winFor('sniff:WAN').querySelector('.win-dock').click();
+      ok('a sniffer docks too, and keeps its capture', !!tabFor('sniff:WAN') && U.sniffers().WAN.rows().length >= 4 && !collapsed());
+      tabFor('sniff:WAN').querySelector('.close').click();
+      ok('closing it removes its mark and folds the dock', !U.sniffers().WAN && !d.querySelector('.sniff-mark[data-lan="WAN"]') && collapsed());
+
+      lines.push('-- the canvas menu');
+      var hit2 = d.querySelector('#layer-links .link-hit[data-lan="LAN3"]');
+      var rr = hit2.getBoundingClientRect();
+      hit2.dispatchEvent(new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: rr.left + rr.width / 2, clientY: rr.top + rr.height / 2 }));
+      ok('right-clicking a wire offers to sniff it', shown('ctx-menu') && /Sniff LAN3/.test($('ctx-menu').textContent), $('ctx-menu').textContent);
+      d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      ok('Escape closes the menu', !shown('ctx-menu'));
+      var r1 = d.querySelector('#layer-devices g.dev[data-id="R1"] .dev-hit'), rb = r1.getBoundingClientRect();
+      r1.dispatchEvent(new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: rb.left, clientY: rb.top }));
+      var items = Array.prototype.map.call($('ctx-menu').querySelectorAll('button'), function (b) { return b.textContent; });
+      ok('right-clicking a router offers its tabs and its wires', items[0] === 'Routes' && items.indexOf('Terminal') > 0 && items.some(function (t) { return /^Sniff WAN/.test(t); }),
+         items.join(' | '));
+      $('ctx-menu').querySelector('button').click();
+      ok('picking Routes opens the router window on Routes', shown('router-win') && d.querySelector('#router-win [data-tab="routes"]').classList.contains('active') && !shown('ctx-menu'));
+      ok('the router window comes to the front', parseInt($('router-win').style.zIndex, 10) > parseInt(winFor('sniff:LAN4').style.zIndex, 10));
+      winFor('pc:PC3').dispatchEvent(new w.PointerEvent('pointerdown', { bubbles: true, pointerId: 3 }));
+      ok('clicking a terminal brings it in front of the router window', parseInt(winFor('pc:PC3').style.zIndex, 10) > parseInt($('router-win').style.zIndex, 10));
+
+      lines.push('-- menus and a new network');
+      $('menu-btn').click();
+      d.querySelector('#menu [data-action="open-gs"]').click();
+      ok('Getting Started is in the menu', shown('gs-modal') && !shown('menu'));
+      d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      ok('Escape closes it', !shown('gs-modal'));
+      winFor('pc:PC3').querySelector('.win-dock').click();
+      FP.app.go(CODE2);
+      ok('loading another network closes every window and folds the dock', d.querySelectorAll('.app-win').length === 0 && $('dock-tabs').children.length === 0 &&
+         collapsed() && !shown('router-win') && Object.keys(U.terms()).length === 0 && Object.keys(U.sniffers()).length === 0);
+      ok('and draws the new network without marks', FP.model.code() === CODE2 && !d.querySelector('.sniff-mark'));
+      ok('no script errors in the page', errors.length === 0, errors.join(' | '));
+      finish();
+    }).catch(function (e) { finish(e); });
+  });
+})();
+</script>
+</body></html>

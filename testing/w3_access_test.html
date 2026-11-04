@@ -1,0 +1,275 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>W3 accessibility</title>
+<style>iframe { width: 1280px; height: 900px; border: 1px solid #ccc; }</style></head>
+<body>
+<pre id="out">running...</pre>
+<iframe id="app" title="application under test"></iframe>
+<script src="../src/rng.js"></script>
+<script src="../src/net.js"></script>
+<script src="../src/scenarios.js"></script>
+<script src="../src/levels.js"></script>
+<script src="../src/codes.js"></script>
+<script>
+// W16 and W15, the audit's two longer pieces: wires that take focus (named
+// for their ends and their LAN, Enter to sniff, Shift+F10 for the menu,
+// focus coming back to them), and the Topology Summary, the dock's second
+// mode (every device, its ports and its LANs as a treegrid the keyboard
+// walks, picking and opening on the canvas). Also: Animations start at Full
+// whatever the system says. Over http.
+(function () {
+  var lines = [], pass = 0, fail = 0, errors = [];
+  function ok(label, cond, detail) {
+    if (cond) { pass++; lines.push('PASS ' + label); }
+    else { fail++; lines.push('FAIL ' + label + (detail ? ' :: ' + detail : '')); }
+  }
+  var KEYS = ['flightpath.welcome', 'flightpath.progress', 'flightpath.theme', 'flightpath.motion', 'flightpath.traffic', 'flightpath.builder'];
+  function clean() { KEYS.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* storage off */ } }); }
+  function finish(err) {
+    if (err) { fail++; lines.push('FAIL threw :: ' + (err.stack || err)); }
+    if (errors.length) { fail++; lines.push('FAIL the page threw :: ' + errors.join(' | ')); }
+    clean();
+    document.getElementById('out').textContent =
+      lines.join('\n') + '\n\n' + (fail === 0 ? 'ALL ' + pass + ' PASS' : (fail + ' FAILED, ' + pass + ' passed'));
+    document.title = fail === 0 ? 'PASS ' + pass : 'FAIL ' + fail;
+  }
+  if (!/^https?:$/.test(location.protocol)) { lines.push('FAIL this harness needs http; run testing/sweep.py'); fail++; finish(); return; }
+  clean();
+  localStorage.setItem('flightpath.welcome', '1');
+  var C = window.FlightPath.codes;
+  var CODE = C.encode({ level: 3, opts: 0, seed: 6262 });
+  var frame = document.getElementById('app');
+  function waitFor(test, cb, tries) {
+    if (test()) return cb();
+    if ((tries || 0) > 120) return finish(new Error('the page never finished booting'));
+    setTimeout(function () { waitFor(test, cb, (tries || 0) + 1); }, 50);
+  }
+  frame.addEventListener('load', function () { frame.contentWindow.addEventListener('error', function (e) { errors.push(e.message); }); });
+  frame.src = '../index.html#' + CODE;
+
+  waitFor(function () { var w = frame.contentWindow; return w && w.FlightPath && w.FlightPath.model && w.FlightPath.model.base() && frame.contentDocument.querySelector('#layer-devices g.dev'); }, function () {
+    var w = frame.contentWindow, d = frame.contentDocument, FP = w.FlightPath, M = FP.model, U = FP.ui, $ = function (id) { return d.getElementById(id); };
+    function dev(id) { return d.querySelector('#layer-devices g.dev[data-id="' + id + '"]'); }
+    function wire(id) { return d.querySelector('#layer-wires .wire-key[data-link="' + id + '"]'); }
+    function row(k) { return NS().rowEl(k); }
+    function NS() { return FP.summary; }
+    function key(el, k, o) { var e = new w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, shiftKey: !!(o && o.shift) }); el.dispatchEvent(e); return e; }
+    function shown(id) { return !$(id).classList.contains('hidden'); }
+    function act() { return d.activeElement; }
+    function esc() { key(d, 'Escape'); }
+    function nw() { return M.effective(); }
+    function fmt(ip, p) { return FP.engine.fmt(ip) + '/' + p; }
+    function rowKey() { return act() && act().getAttribute && act().getAttribute('data-key'); }
+    function pe(type, target, x, y) {
+      target.dispatchEvent(new w.PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 9, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y }));
+    }
+    function inside(r, o) { return r.left >= o.left - 1 && r.right <= o.right + 1 && r.top >= o.top - 1 && r.bottom <= o.bottom + 1; }
+    function lit() { return Array.prototype.map.call(d.querySelectorAll('#layer-links .link.hl'), function (x) { return x.getAttribute('data-lan'); }); }
+
+    Promise.resolve().then(function () {
+      lines.push('-- W16: wires that take focus');
+      var keys = d.querySelectorAll('#layer-wires .wire-key');
+      ok('every wire has one keyboard stop', keys.length === nw().links.length && Array.prototype.every.call(keys, function (x) {
+        return x.getAttribute('tabindex') === '0' && x.getAttribute('role') === 'button';
+      }), keys.length + ' for ' + nw().links.length);
+      ok('the stops come after the devices, so Tab reaches the devices first, and are not hidden from a screen reader',
+         !!($('layer-devices').compareDocumentPosition($('layer-wires')) & w.Node.DOCUMENT_POSITION_FOLLOWING) && !$('layer-wires').getAttribute('aria-hidden') &&
+         $('layer-links').getAttribute('aria-hidden') === 'true');
+      var names = Array.prototype.map.call(keys, function (x) { return x.getAttribute('aria-label'); });
+      ok('a wire is named for its two ends and its LAN', names.every(function (n) { return /^Wire from .+ to .+, on (WAN|LAN\d+)$/.test(n); }) &&
+         names.some(function (n) { return /^Wire from the Internet to R1 eth\d+, on WAN$/.test(n) || /^Wire from R1 eth\d+ to the Internet, on WAN$/.test(n); }) &&
+         names.some(function (n) { return /^Wire from R\d eth\d+ to PC\d+ eth0, on LAN\d+$/.test(n); }), names.join(' | '));
+      var k1 = nw().links.filter(function (k) { return k.lan === 'LAN1'; })[0], w1 = wire(k1.id);
+      ok('and described by its LAN\'s lines', /Network Number: \d+\.\d+\.\d+\.\d+\/\d+/.test(w1.querySelector('desc').textContent), w1.querySelector('desc').textContent);
+      var cs = w.getComputedStyle(w1);
+      ok('it draws nothing until it has focus, and lets the pointer through to the wire', cs.pointerEvents === 'none' && /transparent|rgba\(0, 0, 0, 0\)/.test(cs.stroke), cs.pointerEvents + ' ' + cs.stroke);
+      var clear = Array.prototype.every.call(keys, function (x) {
+        var k = nw().links.filter(function (l) { return l.id === x.getAttribute('data-link'); })[0];
+        function out(id, px, py) { var dv = nw().devById[id], s = FP.render.SIZE[dv.type]; return Math.abs(px - dv.x) >= s.w / 2 - 0.5 || Math.abs(py - dv.y) >= s.h / 2 - 0.5; }
+        return out(k.a, +x.getAttribute('x1'), +x.getAttribute('y1')) && out(k.b, +x.getAttribute('x2'), +x.getAttribute('y2'));
+      });
+      ok('its ring runs from icon edge to icon edge, never over an icon', clear);
+      w1.focus();
+      ok('focus shows the wire\'s card, which says Enter sniffs it', shown('tooltip') && $('tooltip').textContent.indexOf('LAN1') >= 0 && /press Enter on it, to sniff it/.test($('tooltip').textContent),
+         $('tooltip').textContent);
+      M.move('R2', nw().devById.R2.x, nw().devById.R2.y);
+      ok('a redraw keeps focus on the same wire', act() !== w1 && act() === wire(k1.id));
+      key(wire(k1.id), 'Enter');
+      var sw = d.querySelector('.app-win[data-key="sniff:LAN1"]');
+      ok('Enter sniffs it, with focus in the sniffer', !!U.sniffers().LAN1 && !!sw && sw.contains(act()));
+      sw.querySelector('.win-close').click();
+      ok('closing the sniffer gives focus back to the wire', !U.sniffers().LAN1 && act() === wire(k1.id), act() && (act().getAttribute('aria-label') || act().tagName));
+      key(wire(k1.id), 'F10', { shift: true });
+      ok('Shift+F10 opens its menu, to sniff its LAN', shown('ctx-menu') && /^Sniff LAN1 /.test($('ctx-menu').textContent) && $('ctx-menu').contains(act()), $('ctx-menu').textContent);
+      esc();
+      ok('and Escape gives focus back to the wire', !shown('ctx-menu') && act() === wire(k1.id));
+      ok('the canvas says Tab reaches its wires too', /Tab goes to its devices, then its wires/.test($('canvas').getAttribute('aria-label')));
+      act().blur();
+
+      lines.push('-- W15: the Topology Summary');
+      var bar = $('bottom-mode'), tabs = bar.querySelectorAll('[role="tab"]');
+      ok('the dock has two modes, Consoles chosen to begin with', bar.getAttribute('role') === 'tablist' && tabs.length === 2 && tabs[0].id === 'mode-consoles' &&
+         tabs[0].getAttribute('aria-selected') === 'true' && tabs[1].getAttribute('aria-selected') === 'false' && tabs[1].getAttribute('aria-label') === 'Topology Summary' &&
+         !shown('topo-summary') && d.body.classList.contains('bottom-collapsed'));
+      tabs[1].click();
+      ok('choosing Topology Summary opens the dock and shows the list in place of the docked windows', !d.body.classList.contains('bottom-collapsed') && shown('topo-summary') &&
+         tabs[1].getAttribute('aria-selected') === 'true' && tabs[1].tabIndex === 0 && tabs[0].tabIndex === -1 && w.getComputedStyle($('dock-bodies')).display === 'none' &&
+         $('topo-summary').getAttribute('role') === 'tabpanel');
+      var tg = d.querySelector('#topo-summary table');
+      ok('it is a treegrid named Topology Summary, with Name, Type, Address and Connects to',
+         tg.getAttribute('role') === 'treegrid' && tg.getAttribute('aria-label') === 'Topology Summary' &&
+         Array.prototype.map.call(tg.querySelectorAll('th'), function (x) { return x.textContent; }).join() === 'Name,Type,Address,Connects to');
+      function rank(x) { return x.type === 'router' ? 0 : x.type === 'client' ? 1 : 2; }
+      var want = nw().devices.slice().sort(function (a, b) { return rank(a) - rank(b) || a.name.localeCompare(b.name, undefined, { numeric: true }); }).map(function (x) { return x.id; });
+      var got = Array.prototype.map.call(d.querySelectorAll('#topo-summary tr.ts-dev'), function (x) { return x.getAttribute('data-dev'); });
+      ok('Devices lists every device, routers first, then the PCs, then the Internet', got.join() === want.join() && /^.Devices \(\d+\)$/.test(row('g:devs').textContent), got.join() + ' vs ' + want.join());
+      var r1 = nw().devById.R1, r1row = row('d:R1').querySelectorAll('td');
+      ok('a device\'s row says what it is, its addresses and its LANs', r1row[1].textContent === 'Edge router' && r1row[2].textContent.indexOf(fmt(r1.ifaces[0].ip, r1.ifaces[0].prefix)) >= 0 &&
+         r1row[3].textContent.split(', ').sort().join() === r1.ifaces.map(function (f) { return f.lan; }).sort().join(), row('d:R1').textContent);
+      var l1 = nw().lanById.LAN1, l1row = row('l:LAN1').querySelectorAll('td');
+      ok('LANs lists every LAN with its network and who is on it', d.querySelectorAll('#topo-summary tr.ts-lan').length === nw().lans.length &&
+         l1row[2].textContent === fmt(l1.network, l1.prefix) && l1.members.every(function (m) { var x = nw().devById[m.dev]; return l1row[3].textContent.indexOf(x.type === 'cloud' ? 'the Internet' : x.name + ' ' + m.ifc) >= 0; }),
+         row('l:LAN1').textContent);
+      ok('one row at a time is in the tab order', d.querySelectorAll('#topo-summary tr[tabindex="0"]').length === 1 && row('g:devs').tabIndex === 0);
+
+      lines.push('-- walking it');
+      row('g:devs').focus();
+      key(act(), 'ArrowDown');
+      ok('Down moves to the next row and picks its device on the canvas', rowKey() === 'd:' + want[0] && dev(want[0]).classList.contains('selected') &&
+         row('d:' + want[0]).getAttribute('aria-selected') === 'true' && row('d:' + want[0]).tabIndex === 0, rowKey());
+      key(act(), 'ArrowRight');
+      var nPorts = nw().devById[want[0]].ifaces.length;
+      ok('Right opens a device: a row for each of its ports', row('d:' + want[0]).getAttribute('aria-expanded') === 'true' && d.querySelectorAll('#topo-summary tr.ts-port').length === nPorts &&
+         rowKey() === 'd:' + want[0]);
+      key(act(), 'ArrowRight');
+      var f0 = nw().devById.R1.ifaces[0], prow = row('p:R1:' + f0.name);
+      ok('Right again steps to its first port', rowKey() === 'p:R1:' + f0.name && prow.getAttribute('aria-level') === '3', rowKey());
+      ok('a port\'s row has its address and who else is on its LAN', prow.querySelectorAll('td')[2].textContent === fmt(f0.ip, f0.prefix) &&
+         prow.querySelectorAll('td')[3].textContent.indexOf(f0.lan + ': ') === 0, prow.textContent);
+      key(act(), 'ArrowLeft');
+      ok('Left on a port goes up to its device', rowKey() === 'd:R1');
+      key(act(), 'ArrowLeft');
+      ok('Left on an open device closes it', row('d:R1').getAttribute('aria-expanded') === 'false' && !d.querySelector('#topo-summary tr.ts-port') && rowKey() === 'd:R1');
+      key(act(), 'ArrowLeft');
+      ok('Left on a closed device goes up to Devices', rowKey() === 'g:devs');
+      key(act(), 'ArrowLeft');
+      ok('Left on a group closes it', row('g:devs').getAttribute('aria-expanded') === 'false' && !d.querySelector('#topo-summary tr.ts-dev') && rowKey() === 'g:devs');
+      key(act(), 'Enter');
+      ok('Enter on a group opens it again', row('g:devs').getAttribute('aria-expanded') === 'true' && !!d.querySelector('#topo-summary tr.ts-dev') && rowKey() === 'g:devs');
+      key(act(), 'End');
+      var lastLan = nw().lans[nw().lans.length - 1].id;
+      ok('End goes to the last row, a LAN, whose wires light up on the canvas', rowKey() === 'l:' + lastLan && lit().length > 0 && lit().every(function (x) { return x === lastLan; }) &&
+         !d.querySelector('#layer-devices g.dev.selected'), rowKey() + ' ' + lit().join());
+      key(act(), 'Home');
+      ok('Home goes to the first row', rowKey() === 'g:devs');
+
+      lines.push('-- opening from it');
+      var lanRow = row('l:LAN1');
+      lanRow.focus(); key(lanRow, 'Enter');
+      var s1 = d.querySelector('.app-win[data-key="sniff:LAN1"]');
+      ok('Enter on a LAN sniffs it', !!U.sniffers().LAN1 && !!s1 && s1.contains(act()));
+      s1.querySelector('.win-close').click();
+      ok('closing the sniffer gives focus back to the row', rowKey() === 'l:LAN1', rowKey());
+      var pc = want.filter(function (id) { return nw().devById[id].type === 'client'; })[0];
+      row('d:' + pc).focus(); key(row('d:' + pc), 'Enter');
+      var tw = d.querySelector('.app-win[data-key="pc:' + pc + '"]');
+      ok('Enter on a PC opens its terminal', !!tw && tw.contains(act()));
+      tw.querySelector('.win-close').click();
+      ok('closing it gives focus back to the row', rowKey() === 'd:' + pc, rowKey());
+      row('d:R2').focus(); key(row('d:R2'), 'Enter');
+      ok('Enter on a router opens its window, with focus in it', shown('router-win') && $('router-win').contains(act()));
+      esc();
+      ok('closing it gives focus back to the row', !shown('router-win') && rowKey() === 'd:R2', rowKey());
+      row('d:NET').focus(); key(row('d:NET'), 'Enter');
+      ok('Enter on the Internet opens its menu (it has no window)', shown('ctx-menu') && $('ctx-menu').contains(act()));
+      esc();
+      ok('Escape gives focus back to the row', !shown('ctx-menu') && rowKey() === 'd:NET', rowKey());
+      key(act(), 'F10', { shift: true });
+      ok('Shift+F10 on a device opens the device\'s menu', shown('ctx-menu') && /Move/.test($('ctx-menu').textContent));
+      esc();
+      row('d:R1').focus(); key(act(), 'ArrowRight'); key(act(), 'ArrowRight');
+      key(act(), 'ContextMenu');
+      ok('the Menu key on a port opens its wire\'s menu', shown('ctx-menu') && /^Sniff /.test($('ctx-menu').textContent) && $('ctx-menu').textContent.indexOf(f0.lan) > 0, $('ctx-menu').textContent);
+      esc();
+      ok('and Escape gives focus back to the port\'s row', rowKey() === 'p:R1:' + f0.name, rowKey());
+      key(act(), 'ArrowLeft'); key(act(), 'ArrowLeft');
+      var dbl = row('l:LAN2');
+      dbl.dispatchEvent(new w.MouseEvent('dblclick', { bubbles: true, cancelable: true }));
+      ok('a double-click opens a row as Enter does', !!U.sniffers().LAN2);
+      d.querySelector('.app-win[data-key="sniff:LAN2"] .win-close').click();
+      act().blur();
+
+      lines.push('-- with the canvas');
+      var pcEl = dev(pc), rc = pcEl.getBoundingClientRect();
+      pe('pointerdown', pcEl, rc.left + rc.width / 2, rc.top + rc.height / 2);
+      pe('pointerup', pcEl, rc.left + rc.width / 2, rc.top + rc.height / 2);
+      ok('a device picked on the canvas becomes the summary\'s current row', row('d:' + pc).getAttribute('aria-selected') === 'true' && row('d:' + pc).tabIndex === 0 &&
+         row('d:' + pc).classList.contains('selected'));
+      for (var i = 0; i < 12; i++) key($('canvas'), 'ArrowLeft', { shift: true });
+      var r2 = dev('R2').getBoundingClientRect(), sv = $('canvas').getBoundingClientRect();
+      ok('(the canvas is panned so R2 is out of view)', !inside(r2, sv));
+      row('d:R2').click();
+      r2 = dev('R2').getBoundingClientRect();
+      ok('a row picked for a device out of view pans the canvas to it', inside(r2, sv) && act() === row('d:R2'), JSON.stringify([r2.left, r2.right, sv.left, sv.right]));
+      U.openPc(pc);
+      var h = FP.win.get('pc:' + pc);
+      h.dock();
+      ok('docking a window goes back to Consoles', tabs[0].getAttribute('aria-selected') === 'true' && !shown('topo-summary') && shown('dock-bodies') && !d.body.classList.contains('bottom-collapsed'));
+      tabs[1].click();
+      h.close();
+      ok('while the summary shows, the dock stays open when the last docked window leaves', !d.body.classList.contains('bottom-collapsed') && shown('topo-summary'));
+      tabs[0].focus(); key(tabs[0], 'ArrowRight');
+      ok('the mode tabs take the arrow keys', act() === tabs[1] && tabs[1].getAttribute('aria-selected') === 'true');
+      key(tabs[1], 'ArrowLeft');
+      ok('(back to Consoles)', act() === tabs[0] && !shown('topo-summary'));
+      tabs[1].click();
+
+      lines.push('-- other networks');
+      FP.app.go(C.encode({ level: 4, opts: 0, seed: 4242 }));
+      var got4 = Array.prototype.map.call(d.querySelectorAll('#topo-summary tr.ts-dev'), function (x) { return x.getAttribute('data-dev'); }).sort().join();
+      ok('a new network keeps the summary open and lists its devices', shown('topo-summary') && !d.body.classList.contains('bottom-collapsed') &&
+         got4 === nw().devices.map(function (x) { return x.id; }).sort().join(), got4);
+      FP.app.go(C.encode({ level: 4, opts: 4, seed: 4242 }));
+      var l6 = row('l:LAN1').querySelectorAll('td')[2].textContent;
+      ok('in Dual a LAN shows its IPv4 and its IPv6 network', /^\d+\.\d+\.\d+\.\d+\/\d+, [0-9a-f:]+\/64$/.test(l6), l6);
+      row('d:R1').focus(); key(act(), 'ArrowRight'); key(act(), 'ArrowRight');
+      var p6 = act().querySelectorAll('td')[2].textContent;
+      ok('and a port both its addresses', /^\d+\.\d+\.\d+\.\d+\/\d+, [0-9a-f:]+\/\d+$/.test(p6), p6);
+      FP.app.go(C.encode({ level: 4, opts: 12, seed: 4242 }));
+      var o6 = row('l:LAN1').querySelectorAll('td')[2].textContent;
+      ok('in IPv6 only, IPv6 alone', /^[0-9a-f:]+\/64$/.test(o6) && !/\d+\.\d+\.\d+\.\d+/.test(row('d:R1').textContent), o6);
+      tabs[0].click();
+
+      lines.push('-- Animations start at Full (the user, 2026-11-03)');
+      var mm = w.matchMedia;
+      w.matchMedia = function (q) { return { matches: true, media: q, addEventListener: function () {}, addListener: function () {} }; };
+      w.localStorage.removeItem('flightpath.motion');
+      ok('with nothing chosen it is Full, even when the system asks for reduced motion', FP.theme.motion() === 'full');
+      w.matchMedia = mm;
+      return builderPart();
+    }).then(function () { finish(); }).catch(function (e) { finish(e); });
+  });
+
+  // The Scenario Builder draws through the same render.draw, without the wire stops.
+  function builderPart() {
+    lines.push('-- the Scenario Builder');
+    var f2 = document.createElement('iframe');
+    f2.style.width = '1280px'; f2.style.height = '900px';
+    document.body.appendChild(f2);
+    f2.src = '../index.html#edit';
+    return new Promise(function (resolve, reject) {
+      var tries = 0;
+      (function check() {
+        var w = f2.contentWindow, d = f2.contentDocument;
+        if (w && w.FlightPath && w.FlightPath.builder && w.FlightPath.builder.shown() && d.querySelector('#layer-devices g.dev')) return resolve();
+        if (++tries > 120) return reject(new Error('the builder never came up'));
+        setTimeout(check, 50);
+      })();
+    }).then(function () {
+      var d = f2.contentDocument;
+      ok('the builder has no wire stops (it has its own Wire tool)', d.querySelectorAll('#layer-wires *').length === 0 && d.querySelectorAll('#layer-links .link').length > 0);
+      document.body.removeChild(f2);
+    });
+  }
+})();
+</script>
+</body></html>

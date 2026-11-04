@@ -1,0 +1,226 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>U2 device names</title>
+<style>iframe { width: 1400px; height: 1000px; border: 1px solid #ccc; }</style></head>
+<body>
+<pre id="out">running...</pre>
+<iframe id="app" title="application under test"></iframe>
+<script src="../src/rng.js"></script>
+<script src="../src/net.js"></script>
+<script src="../src/scenarios.js"></script>
+<script src="../src/levels.js"></script>
+<script src="../src/codes.js"></script>
+<script>
+// U2: device names drawn on top, placed clear of everything by default,
+// draggable, saved per network, and reset from their menu or by Reset
+// Layout. The placement checks measure the real text (getBBox) on the
+// booted page, across every level and many seeds, so the estimates render.js
+// places by are held to what the browser actually draws. Needs http, as f4.
+(function () {
+  var lines = [], pass = 0, fail = 0, errors = [];
+  function ok(label, cond, detail) {
+    if (cond) { pass++; lines.push('PASS ' + label); }
+    else { fail++; lines.push('FAIL ' + label + (detail ? ' :: ' + detail : '')); }
+  }
+  var KEYS = ['flightpath.welcome', 'flightpath.progress', 'flightpath.theme'];
+  function clean() { KEYS.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* storage off */ } }); }
+  function finish(err) {
+    if (err) { fail++; lines.push('FAIL threw :: ' + (err.stack || err)); }
+    clean();
+    document.getElementById('out').textContent =
+      lines.join('\n') + '\n\n' + (fail === 0 ? 'ALL ' + pass + ' PASS' : (fail + ' FAILED, ' + pass + ' passed'));
+    document.title = fail === 0 ? 'PASS ' + pass : 'FAIL ' + fail;
+  }
+  if (!/^https?:$/.test(location.protocol)) { lines.push('FAIL this harness needs http; run testing/sweep.py'); fail++; finish(); return; }
+  clean();
+  localStorage.setItem('flightpath.welcome', '1');
+  var C = window.FlightPath.codes;
+  var REPORTED = 'FP1-10UNM2IJ';
+  var frame = document.getElementById('app');
+  function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function waitReady(cb, tries) {
+    var w = frame.contentWindow, d = frame.contentDocument;
+    if (w && w.FlightPath && w.FlightPath.model && w.FlightPath.model.base() && d.querySelector('#layer-labels g.dev-label')) return cb(w, d);
+    if ((tries || 0) > 100) return finish(new Error('the page never finished booting'));
+    setTimeout(function () { waitReady(cb, (tries || 0) + 1); }, 50);
+  }
+  frame.addEventListener('load', function () { frame.contentWindow.addEventListener('error', function (e) { errors.push(e.message); }); });
+  frame.src = '../index.html#' + REPORTED;
+
+  waitReady(function (w, d) {
+    var FP = w.FlightPath, $ = function (id) { return d.getElementById(id); };
+    // getBBox gives a text's whole line box, leading included, so two lines
+    // that merely sit one above the other already touch; trimming 4px off its
+    // top and bottom leaves about the letters themselves.
+    function rect(el, pad) {
+      var b = el.getBBox(), px = pad || 0, py = pad ? 4 : 0;
+      return { x0: b.x + px, y0: b.y + py, x1: b.x + b.width - px, y1: b.y + b.height - py };
+    }
+    function hit(a, b) { return a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1; }
+    function crosses(b, p, q) {
+      var t0 = 0, t1 = 1, dx = q.x - p.x, dy = q.y - p.y;
+      var tests = [[-dx, p.x - b.x0], [dx, b.x1 - p.x], [-dy, p.y - b.y0], [dy, b.y1 - p.y]];
+      for (var i = 0; i < 4; i++) {
+        var pp = tests[i][0], qq = tests[i][1];
+        if (pp === 0) { if (qq < 0) return false; continue; }
+        var r = qq / pp;
+        if (pp < 0) { if (r > t1) return false; if (r > t0) t0 = r; } else { if (r < t0) return false; if (r < t1) t1 = r; }
+      }
+      return true;
+    }
+    function nameEl(id) { return d.querySelector('#layer-labels g.dev-label[data-id="' + id + '"] text'); }
+    // Everything a name must keep clear of, measured as drawn. Text boxes
+    // shrink by a pixel so letters that merely touch do not count.
+    function clashes() {
+      var nw = FP.model.effective(), out = [];
+      var others = Array.prototype.map.call(d.querySelectorAll('#layer-labels .if-label text, #layer-lans .lan text'), function (t) {
+        return { what: t.textContent, r: rect(t, 1) };
+      });
+      nw.devices.forEach(function (dv) {
+        var s = FP.render.SIZE[dv.type];
+        others.push({ what: dv.name + ' icon', r: { x0: dv.x - s.w / 2, y0: dv.y - s.h / 2, x1: dv.x + s.w / 2, y1: dv.y + s.h / 2 } });
+      });
+      // A name the scenario's author placed (A4's Name position, or dragged in
+      // the builder) is the author's call: it is not checked, but the names
+      // placed automatically must still keep clear of it.
+      var all = Array.prototype.map.call(d.querySelectorAll('#layer-labels g.dev-label text'), function (t) {
+        return { id: t.parentNode.getAttribute('data-id'), r: rect(t, 1) };
+      });
+      function authored(id) { var dv = nw.devById[id]; return !!(dv && (dv.namePos || dv.nameAt)); }
+      var names = all.filter(function (n) { return !authored(n.id); }), placed = all.filter(function (n) { return authored(n.id); });
+      names.forEach(function (n, i) {
+        others.forEach(function (o) { if (hit(n.r, o.r)) out.push(n.id + ' on ' + o.what); });
+        placed.forEach(function (m) { if (hit(n.r, m.r)) out.push(n.id + ' on ' + m.id); });
+        names.forEach(function (m, j) { if (j > i && hit(n.r, m.r)) out.push(n.id + ' on ' + m.id); });
+        nw.links.forEach(function (k) {
+          if (crosses(n.r, FP.render.center(nw, k.a), FP.render.center(nw, k.b))) out.push(n.id + ' across the ' + k.lan + ' wire');
+        });
+      });
+      return out;
+    }
+    function ptr(type, el, x, y, extra) {
+      var o = { bubbles: true, cancelable: true, pointerId: 11, pointerType: 'mouse', button: 0, clientX: x, clientY: y };
+      for (var k in extra || {}) o[k] = extra[k];
+      el.dispatchEvent(new w.PointerEvent(type, o));
+    }
+    function centerOf(el) { var r = el.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }
+
+    Promise.resolve().then(function () {
+      lines.push('-- the reported network');
+      var nw = FP.model.effective(), r2 = rect(nameEl('R2'));
+      var eth5 = d.querySelector('#layer-labels .if-label[data-id="R2"][data-if="eth5"]');
+      ok('R2\'s name is drawn in the top layer, in ENE\'s label style', !!nameEl('R2') && nameEl('R2').parentNode.parentNode.id === 'layer-labels' &&
+         !d.querySelector('#layer-devices .dev-name'));
+      ok('R2\'s name is clear of R2\'s eth5 label', Array.prototype.every.call(eth5.querySelectorAll('text'), function (t) { return !hit(r2, rect(t, 1)); }));
+      ok('nothing on this network covers a name', clashes().length === 0, clashes().join('; '));
+      ok('the Internet keeps its name inside the cloud, not movable', !d.querySelector('g.dev-label[data-id="NET"]') && !!d.querySelector('g.dev[data-id="NET"] .cloud-name'));
+
+      lines.push('-- every level, many seeds');
+      var bad = [];
+      FP.levels.list.forEach(function (L) {
+        var lv = L.id;
+        for (var sd = 0; sd < 15; sd++) {
+          var code = C.encode({ level: lv, opts: 0, seed: (sd * 7919 + lv * 104729) % 2176782336 });
+          FP.app.go(code);
+          var c = clashes();
+          if (c.length) bad.push(code + ': ' + c.join(', '));
+        }
+      });
+      // S3: the handout's exercises have drawings of their own.
+      FP.levels.exercises.forEach(function (e) {
+        FP.app.go(FP.codes.exerciseCode(e.n));
+        var c = clashes();
+        if (c.length) bad.push('FPX-' + e.n + ': ' + c.join(', '));
+      });
+      ok('no name is covered on 15 networks of every level, generated ones too, and the four handout exercises', bad.length === 0, bad.slice(0, 6).join(' | '));
+      // Below the icon is a PC's first choice, and every generated drawing
+      // leaves room for it. A drawn level or exercise is the author's layout:
+      // there a name may move elsewhere, so long as nothing covers it (above).
+      var above = [];
+      FP.levels.list.filter(function (l) { return l.generated; }).map(function (l) { return C.encode({ level: l.id, opts: 0, seed: 31337 }); }).forEach(function (code) {
+          FP.app.go(code);
+          var sp = FP.render.nameSpots(FP.model.effective());
+          FP.model.effective().devices.forEach(function (dv) { if (dv.type === 'client' && sp[dv.id].y < 0) above.push(code + ' ' + dv.id); });
+        });
+      ok('every PC name sits below its icon in every generated drawing', above.length === 0, above.join(', '));
+
+      lines.push('-- dragging a name');
+      FP.app.go(REPORTED);
+      FP.model.resetLayout();
+      var g = d.querySelector('g.dev-label[data-id="R2"] .dev-label-hit'), p = centerOf(g);
+      var before = rect(nameEl('R2')), dev0 = FP.model.effective().devById.R2, k = FP.ui.view().k;
+      var svg = $('canvas');
+      ptr('pointerdown', g, p.x, p.y);
+      ptr('pointermove', svg, p.x + 40, p.y + 20);
+      ptr('pointermove', svg, p.x + 80, p.y + 40);
+      ptr('pointerup', svg, p.x + 80, p.y + 40);
+      var after = rect(nameEl('R2')), dev1 = FP.model.effective().devById.R2;
+      ok('dragging the name moves the name', Math.abs((after.x0 - before.x0) - 80 / k) < 2 && Math.abs((after.y0 - before.y0) - 40 / k) < 2,
+         (after.x0 - before.x0) + ',' + (after.y0 - before.y0) + ' k=' + k);
+      ok('and not the router', dev1.x === dev0.x && dev1.y === dev0.y);
+      ok('the model pins it, relative to the icon', !!dev1.label && d.querySelector('g.dev-label[data-id="R2"]').classList.contains('pinned'), JSON.stringify(dev1.label));
+      var lbl = dev1.label;
+      FP.model.move('R2', dev1.x + 50, dev1.y);
+      ok('moving the router takes its name with it', Math.abs(rect(nameEl('R2')).x0 - after.x0 - 50) < 1);
+      return delay(400).then(function () { return lbl; });
+    }).then(function (lbl) {
+      var saved = JSON.parse(w.localStorage.getItem('flightpath.progress') || '{}');
+      var s = saved.byCode && saved.byCode[REPORTED];
+      ok('the spot is saved with the network', !!s && Array.isArray(s.labels.R2) && s.labels.R2[0] === lbl.x && s.labels.R2[1] === lbl.y, JSON.stringify(s && s.labels));
+      FP.app.go('FP1-20O2B56L');
+      FP.app.go(REPORTED);
+      ok('and comes back when the network is opened again', !!FP.model.effective().devById.R2.label);
+
+      lines.push('-- menus and resets');
+      var t = d.querySelector('g.dev-label[data-id="R2"] .dev-label-hit'), c = centerOf(t);
+      t.dispatchEvent(new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: c.x, clientY: c.y }));
+      var items = Array.prototype.map.call($('ctx-menu').querySelectorAll('button'), function (b) { return b.textContent; });
+      ok('right-clicking a moved name offers Reset Name Position, then the router\'s own items', items[0] === 'Reset Name Position' && items[1] === 'Routes', items.join(' | '));
+      $('ctx-menu').querySelector('button').click();
+      ok('Reset Name Position puts it back in its automatic spot', FP.model.effective().devById.R2.label === null && !d.querySelector('g.dev-label.pinned'));
+      var t2 = d.querySelector('g.dev-label[data-id="PC3"] .dev-label-hit'), c2 = centerOf(t2);
+      t2.dispatchEvent(new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: c2.x, clientY: c2.y }));
+      var items2 = Array.prototype.map.call($('ctx-menu').querySelectorAll('button'), function (b) { return b.textContent; });
+      ok('a name that was never moved has no reset item', items2[0] === 'Open Terminal' && items2.indexOf('Reset Name Position') < 0, items2.join(' | '));
+      d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      FP.model.moveLabel('PC3', 70, 70, 'middle');
+      FP.model.moveLabel('R1', -90, 0, 'end');
+      $('menu-btn').click();
+      d.querySelector('#menu [data-action="reset-layout"]').click();
+      var nw = FP.model.effective();
+      ok('Reset Layout puts every name back too', nw.devById.PC3.label === null && nw.devById.R1.label === null);
+
+      lines.push('-- touch and double-click');
+      var t3 = d.querySelector('g.dev-label[data-id="R1"] .dev-label-hit'), c3 = centerOf(t3);
+      ptr('pointerdown', t3, c3.x, c3.y); ptr('pointerup', $('canvas'), c3.x, c3.y);
+      t3 = d.querySelector('g.dev-label[data-id="R1"] .dev-label-hit');
+      ptr('pointerdown', t3, c3.x, c3.y); ptr('pointerup', $('canvas'), c3.x, c3.y);
+      ok('double-clicking a name opens its device', !$('router-win').classList.contains('hidden') && $('router-win-title').textContent === 'R1');
+      FP.ui.closeRouter();
+      FP.model.moveLabel('R1', 60, -40, 'start');
+      var t4 = d.querySelector('g.dev-label[data-id="R1"] .dev-label-hit'), c4 = centerOf(t4);
+      ptr('pointerdown', t4, c4.x, c4.y, { pointerType: 'touch', pointerId: 21 });
+      return delay(700).then(function () { return c4; });
+    }).then(function (c4) {
+      var items = Array.prototype.map.call($('ctx-menu').querySelectorAll('button'), function (b) { return b.textContent; });
+      ok('a long press on a name opens its menu', !$('ctx-menu').classList.contains('hidden') && items[0] === 'Reset Name Position', items.join(' | '));
+      ptr('pointerup', $('canvas'), c4.x, c4.y, { pointerType: 'touch', pointerId: 21 });
+      d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+
+      lines.push('-- saved data is vetted');
+      var code = 'FP1-30CCZPO2', s = { order: [code], byCode: {} };
+      s.byCode[code] = { v: 1, routes: {}, ifaces: {}, dns: {}, pos: {},
+                         labels: { R2: [9999, 0, 'start'], PC3: ['x', 1], NET: [1, 1, 'start'], R1: [10, 20, 'bogus'], ZZ: [1, 1, 'end'] } };
+      w.localStorage.setItem('flightpath.progress', JSON.stringify(s));
+      FP.app.go(code);
+      var nw = FP.model.effective();
+      ok('a name parked out of reach, a malformed spot, the cloud and an unknown device are dropped',
+         nw.devById.R2.label === null && nw.devById.PC3.label === null && !nw.devById.NET.label, JSON.stringify([nw.devById.R2.label, nw.devById.PC3.label]));
+      ok('a good spot with an unknown anchor is kept, anchored at the start', nw.devById.R1.label && nw.devById.R1.label.x === 10 &&
+         nw.devById.R1.label.y === 20 && nw.devById.R1.label.anchor === 'start', JSON.stringify(nw.devById.R1.label));
+      ok('no script errors in the page', errors.length === 0, errors.join(' | '));
+      finish();
+    }).catch(function (e) { finish(e); });
+  });
+})();
+</script>
+</body></html>

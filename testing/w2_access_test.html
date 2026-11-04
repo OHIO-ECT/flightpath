@@ -1,0 +1,286 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>W2 accessibility</title>
+<style>iframe { width: 1280px; height: 900px; border: 1px solid #ccc; }</style></head>
+<body>
+<pre id="out">running...</pre>
+<iframe id="app" title="application under test"></iframe>
+<script src="../src/rng.js"></script>
+<script src="../src/net.js"></script>
+<script src="../src/scenarios.js"></script>
+<script src="../src/levels.js"></script>
+<script src="../src/codes.js"></script>
+<script>
+// W2 to W14, the rest of the 2026-11-03 accessibility audit. Focus going
+// back where it came from (a dialog, the router window, the menu and a
+// flyout, the canvas menu, Scenarios, a terminal); the drawing named for a
+// screen reader; Animations and Background Traffic; the balls' shapes and
+// outline; a focused device panned clear of a window, and windows opening
+// clear of the zoom tools; NAT in words; panning, zooming and moving by
+// keyboard and by Move; title bars that move windows; the keyboard in
+// Help and the guide; the page's structure and names; banners that wait;
+// the guides' focus ring; the Scenario Builder by keyboard. Over http.
+(function () {
+  var lines = [], pass = 0, fail = 0, errors = [];
+  function ok(label, cond, detail) {
+    if (cond) { pass++; lines.push('PASS ' + label); }
+    else { fail++; lines.push('FAIL ' + label + (detail ? ' :: ' + detail : '')); }
+  }
+  var KEYS = ['flightpath.welcome', 'flightpath.progress', 'flightpath.theme', 'flightpath.motion', 'flightpath.traffic', 'flightpath.builder'];
+  function clean() { KEYS.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* storage off */ } }); }
+  function finish(err) {
+    if (err) { fail++; lines.push('FAIL threw :: ' + (err.stack || err)); }
+    clean();
+    document.getElementById('out').textContent =
+      lines.join('\n') + '\n\n' + (fail === 0 ? 'ALL ' + pass + ' PASS' : (fail + ' FAILED, ' + pass + ' passed'));
+    document.title = fail === 0 ? 'PASS ' + pass : 'FAIL ' + fail;
+  }
+  if (!/^https?:$/.test(location.protocol)) { lines.push('FAIL this harness needs http; run testing/sweep.py'); fail++; finish(); return; }
+  clean();
+  localStorage.setItem('flightpath.welcome', '1');
+  var C = window.FlightPath.codes;
+  var CODE = C.encode({ level: 3, opts: 0, seed: 6262 });
+  var frame = document.getElementById('app');
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function waitFor(test, cb, tries) {
+    if (test()) return cb();
+    if ((tries || 0) > 120) return finish(new Error('the page never finished booting'));
+    setTimeout(function () { waitFor(test, cb, (tries || 0) + 1); }, 50);
+  }
+  frame.addEventListener('load', function () { frame.contentWindow.addEventListener('error', function (e) { errors.push(e.message); }); });
+  frame.src = '../index.html#' + CODE;
+
+  waitFor(function () { var w = frame.contentWindow; return w && w.FlightPath && w.FlightPath.model && w.FlightPath.model.base() && frame.contentDocument.querySelector('#layer-devices g.dev'); }, function () {
+    var w = frame.contentWindow, d = frame.contentDocument, FP = w.FlightPath, M = FP.model, U = FP.ui, P = FP.packets, $ = function (id) { return d.getElementById(id); };
+    function dev(id) { return d.querySelector('#layer-devices g.dev[data-id="' + id + '"]'); }
+    function key(el, k, o) { var e = new w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, shiftKey: !!(o && o.shift) }); el.dispatchEvent(e); return e; }
+    function shown(id) { return !$(id).classList.contains('hidden'); }
+    function act() { return d.activeElement; }
+    function esc() { key(d, 'Escape'); }
+    function nw() { return M.effective(); }
+    function pcOn(rid) { var lans = nw().devById[rid].ifaces.map(function (f) { return f.lan; }); return nw().devices.filter(function (x) { return x.type === 'client' && lans.indexOf(x.ifaces[0].lan) >= 0; })[0]; }
+    function overlap(a, b) { return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; }
+    function pe(type, target, x, y) {
+      target.dispatchEvent(new w.PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 9, pointerType: 'mouse', button: 0, buttons: type === 'pointerup' ? 0 : 1, clientX: x, clientY: y }));
+    }
+    var edgePc = pcOn('R1');
+
+    Promise.resolve().then(function () {
+      lines.push('-- W2: focus goes back where it came from');
+      dev('R1').focus(); key(dev('R1'), 'Enter');
+      ok('(the router window opens with focus in it)', shown('router-win') && $('router-win').contains(act()));
+      esc();
+      ok('closing the router window gives focus back to its router', !shown('router-win') && act() === dev('R1'), act() && (act().id || act().getAttribute('data-id')));
+      $('goal-meter').focus();
+      U.modal('help-modal', true);
+      esc();
+      ok('closing a dialog gives focus back to what had it', !shown('help-modal') && act() === $('goal-meter'));
+      $('menu-btn').click();
+      ok('(the menu opens from the keyboard with focus on its first item)', shown('menu') && $('menu').contains(act()));
+      var share = d.querySelector('#menu [aria-controls="menu-share"]');
+      share.focus(); share.click();
+      ok('(a flyout opened from the keyboard has focus on its first item)', shown('menu-share') && $('menu-share').contains(act()));
+      esc();
+      ok('Escape closes the flyout and gives focus back to its button', !shown('menu-share') && act() === share);
+      esc();
+      ok('and again closes the menu and gives focus back to the menu button', !shown('menu') && act() === $('menu-btn'));
+      dev('R2').focus(); key(dev('R2'), 'F10', { shift: true });
+      esc();
+      ok('closing the canvas menu gives focus back to its device', !shown('ctx-menu') && act() === dev('R2'));
+      $('level-badge').focus(); $('level-badge').click();
+      ok('(Scenarios opens from the level badge with focus in it)', shown('scen-drawer') && $('scen-drawer').contains(act()));
+      esc();
+      ok('closing Scenarios gives focus back to the level badge', !shown('scen-drawer') && act() === $('level-badge'), act() && act().id);
+      $('menu-btn').click();
+      d.querySelector('#menu [data-action="open-load"]').focus();
+      d.querySelector('#menu [data-action="open-load"]').click();
+      esc();
+      ok('a dialog opened from the menu gives focus back to the menu button', !shown('load-modal') && act() === $('menu-btn'), act() && (act().id || act().tagName));
+      dev(edgePc.id).focus(); key(dev(edgePc.id), 'Enter');
+      var tw = d.querySelector('.app-win[data-key="pc:' + edgePc.id + '"]');
+      tw.querySelector('.win-close').click();
+      ok('closing a terminal gives focus back to its PC', !d.querySelector('.app-win[data-key="pc:' + edgePc.id + '"]') && act() === dev(edgePc.id));
+
+      lines.push('-- W3: the drawing for a screen reader');
+      var r1 = dev('R1'), pc = dev(edgePc.id), cloud = dev('NET');
+      ok('devices are named with what they are', r1.getAttribute('aria-label') === 'R1, edge router' && dev('R2').getAttribute('aria-label') === 'R2, router' &&
+         pc.getAttribute('aria-label') === edgePc.name + ', PC' && /Internet/.test(cloud.getAttribute('aria-label')));
+      var desc = r1.querySelector('desc');
+      ok('and described by their ports, addresses and LANs', !!desc && /eth0 \d+\.\d+\.\d+\.\d+\/\d+ on WAN/.test(desc.textContent) && /gateway/.test(pc.querySelector('desc').textContent), desc && desc.textContent);
+      var lan = d.querySelector('#layer-lans .lan[data-lan="LAN1"]');
+      ok('a LAN is an image labelled with its name and lines', lan.getAttribute('role') === 'img' && /^LAN1: Network Number: /.test(lan.getAttribute('aria-label')), lan.getAttribute('aria-label'));
+      ok('the wires, the balls and the labels are hidden from it', $('layer-links').getAttribute('aria-hidden') === 'true' && $('layer-packets').getAttribute('aria-hidden') === 'true' &&
+         $('layer-labels').getAttribute('aria-hidden') === 'true');
+      ok('the canvas is a group named for the level and its code, and takes focus', $('canvas').getAttribute('role') === 'group' && $('canvas').getAttribute('tabindex') === '0' &&
+         $('canvas').getAttribute('aria-label').indexOf(M.base().def.short) >= 0 && $('canvas').getAttribute('aria-label').indexOf(M.code()) >= 0);
+      cloud.focus(); key(cloud, 'Enter');
+      ok('Enter on the Internet opens its menu', shown('ctx-menu') && /Sniff WAN/.test($('ctx-menu').textContent));
+      esc();
+
+      lines.push('-- W4: Animations and Background Traffic');
+      var mot = d.querySelector('#menu-settings [data-action="cycle-motion"]'), trf = d.querySelector('#menu-settings [data-action="toggle-traffic"]');
+      ok('Settings has Animations and Background Traffic', !!mot && !!trf && /Full/.test(mot.textContent) && /On/.test(trf.textContent));
+      mot.click();
+      ok('Animations steps to Reduced', P.motion() === 'reduced' && /Reduced/.test(mot.textContent) && localStorage.getItem('flightpath.motion') === 'reduced');
+      var heard = 0; P.onHop(function () { heard++; });
+      var lk = nw().links[0], hops = [{ from: lk.a, to: lk.b, lan: lk.lan, nat: false, src: 1, dst: 2, ttl: 64 }, { from: lk.b, to: lk.a, lan: lk.lan, nat: false, src: 2, dst: 1, ttl: 64 }];
+      var job = { aborted: false };
+      P.fly(nw(), hops, 'request', job, {});
+      var b = d.querySelector('#layer-packets .packet-ball'), pa = FP.render.center(nw(), lk.a), pb = FP.render.center(nw(), lk.b);
+      ok('where a ball shows, held still at the middle of its wire', !!b && b.getAttribute('transform') === 'translate(' + (pa.x + pb.x) / 2 + ',' + (pa.y + pb.y) / 2 + ')', b && b.getAttribute('transform'));
+      job.aborted = true;
+      mot.click();
+      ok('then to Off', P.motion() === 'off');
+      return wait(100).then(function () {
+        heard = 0;
+        return P.fly(nw(), hops, 'reply', { aborted: false }, {});
+      }).then(function () {
+        ok('where nothing is drawn, but every hop is still heard (a sniffer keeps its rows)', !d.querySelector('#layer-packets .packet-ball') && heard === 2, 'heard ' + heard);
+        mot.click();
+        ok('and back to Full', P.motion() === 'full');
+        trf.click();
+        ok('Background Traffic turns off, and is kept', FP.theme.traffic() === 'off' && /Off/.test(trf.textContent) && localStorage.getItem('flightpath.traffic') === 'off');
+        trf.click();
+        ok('and on again', FP.theme.traffic() === 'on');
+      });
+    }).then(function () {
+      lines.push('-- W5: the balls\' shapes');
+      var lk = nw().links[0], h = [{ from: lk.a, to: lk.b, lan: lk.lan, nat: false, src: 1, dst: 2, ttl: 64 }];
+      var job = { aborted: false }, seen = {};
+      [['request', false], ['reply', false], ['error', false], ['ttl', false], ['ospf', false], ['request', true]].forEach(function (k) {
+        P.fly(nw(), [{ from: lk.a, to: lk.b, lan: lk.lan, nat: k[1], src: 1, dst: 2, ttl: 64 }], k[0], job, {});
+        var g = d.querySelectorAll('#layer-packets .packet-ball'), last = g[g.length - 1];
+        seen[k[0] + (k[1] ? '+nat' : '')] = last;
+      });
+      ok('a request is a dot, a reply a ring', seen.request.querySelector('circle.packet-dot') && !seen.request.querySelector('.packet-hole') && !!seen.reply.querySelector('.packet-hole'));
+      ok('an error a diamond, a TTL expiry a triangle, OSPF a square', seen.error.querySelector('polygon.packet-dot').getAttribute('points').split(' ').length === 4 &&
+         seen.ttl.querySelector('polygon.packet-dot').getAttribute('points').split(' ').length === 3 && !!seen.ospf.querySelector('rect.packet-dot'));
+      ok('one NAT has rewritten wears a dashed ring', !!seen['request+nat'].querySelector('.packet-nat') && !seen.request.querySelector('.packet-nat'));
+      ok('every shape is outlined dark on the light canvas', w.getComputedStyle(seen.error.querySelector('.packet-dot')).stroke === 'rgb(26, 26, 26)', w.getComputedStyle(seen.error.querySelector('.packet-dot')).stroke);
+      ok('the Help legend has a TTL mark too, and names the shapes', !!$('help-modal').querySelector('.swatch.ttl') && /a diamond/.test($('help-modal').textContent));
+      job.aborted = true;
+
+      lines.push('-- W6: windows and focus');
+      U.openRouter('R1', 'routes');
+      var rw = $('router-win'), rr = rw.getBoundingClientRect(), g2 = dev('R2'), r2 = g2.getBoundingClientRect();
+      rw.style.left = (r2.left - 40) + 'px'; rw.style.top = (r2.top - 40) + 'px';
+      ok('(the router window is now over R2)', overlap(rw.getBoundingClientRect(), dev('R2').getBoundingClientRect()));
+      dev('R2').focus();
+      ok('focus on a device under a window pans it clear', !overlap(rw.getBoundingClientRect(), dev('R2').getBoundingClientRect()));
+      U.closeRouter();
+      U.openSniffer('LAN3');
+      var sw = d.querySelector('.app-win[data-key="sniff:LAN3"]');
+      ok('a sniffer opens clear of the zoom tools', !overlap(sw.getBoundingClientRect(), d.querySelector('.canvas-tools').getBoundingClientRect()));
+      ok('W11: its title bar is a div, the window named Sniffer on its LAN', sw.querySelector('.float-head').tagName === 'DIV' && /^Sniffer on LAN3 \(/.test(sw.getAttribute('aria-label')), sw.getAttribute('aria-label'));
+      var head = sw.querySelector('.float-head'), x0 = sw.getBoundingClientRect().left;
+      head.focus(); key(head, 'ArrowLeft');
+      ok('W8: its title bar takes focus, and Left moves the window', act() === head && sw.getBoundingClientRect().left === x0 - 20, x0 + ' to ' + sw.getBoundingClientRect().left);
+      FP.win.close('sniff:LAN3');
+
+      lines.push('-- W7: NAT in words');
+      U.openSniffer('WAN');
+      var t = FP.term.create(d.createElement('div'), edgePc.id, U.hooks);
+      P.setMotion('off');
+      return Promise.resolve(t.run('ping -c 1 8.8.8.8')).then(function () {
+        var rows = U.sniffers().WAN.rows();
+        ok('a translated packet\'s Info says NAT', rows.some(function (r) { return r.nat && /\[NAT\]$/.test(r.info); }), rows.map(function (r) { return r.info; }).join(' | '));
+        ok('and the window subtitle is not faded', w.getComputedStyle(d.querySelector('.float-sub')).opacity === '1');
+        P.setMotion('full');
+        t.dispose(); FP.win.close('sniff:WAN');
+      });
+    }).then(function () {
+      lines.push('-- W8: without dragging');
+      var v = U.view(), tx = v.tx, k = v.k;
+      $('canvas').focus(); key($('canvas'), 'ArrowRight');
+      ok('the arrow keys on the canvas pan it', U.view().tx === tx - 40, tx + ' to ' + U.view().tx);
+      key($('canvas'), '+');
+      ok('and + zooms', U.view().k > k);
+      tx = U.view().tx;
+      d.querySelector('.canvas-tools [data-action="pan-left"]').click();
+      ok('the pan buttons pan', U.view().tx === tx + 80);
+      var x1 = nw().devById.R2.x;
+      dev('R2').focus(); key(dev('R2'), 'ArrowRight');
+      ok('the arrow keys move a focused device, which keeps focus', nw().devById.R2.x === x1 + 10 && act() === dev('R2'));
+      key(dev('R2'), 'F10', { shift: true });
+      var mv = Array.prototype.filter.call($('ctx-menu').querySelectorAll('button'), function (b) { return b.textContent === 'Move'; })[0];
+      ok('its menu has Move', !!mv);
+      mv.click();
+      ok('which asks where it should go', shown('banner') && /should go/.test($('banner').textContent));
+      var cr = $('canvas').getBoundingClientRect(), px = cr.left + 30, py = cr.top + cr.height - 30;
+      pe('pointerdown', $('canvas'), px, py); pe('pointerup', $('canvas'), px, py);
+      var V = U.view(), want = { x: (px - cr.left - V.tx) / V.k, y: (py - cr.top - V.ty) / V.k };
+      ok('and the next click puts it there', Math.abs(nw().devById.R2.x - want.x) <= 1 && Math.abs(nw().devById.R2.y - want.y) <= 1 && !shown('banner'));
+      U.openRouter('R1', 'routes');
+      var rh = $('router-head'), y0 = $('router-win').getBoundingClientRect().top;
+      rh.focus(); key(rh, 'ArrowDown');
+      ok('the router window\'s title bar moves it with the arrow keys', $('router-win').getBoundingClientRect().top === y0 + 20 && rh.tagName === 'DIV');
+      U.closeRouter();
+
+      lines.push('-- W9 and W11: the keyboard written down, the page\'s structure');
+      ok('Help has a Keyboard section', /The keyboard/.test($('help-modal').textContent) && /Shift\+F10/.test($('help-modal').textContent));
+      ok('the page has an h1; the code chip says what it does; the route table\'s last header has a name',
+         !!d.querySelector('h1') && /^Copy code FP1-/.test($('code-chip').getAttribute('aria-label')) &&
+         /Actions/.test(d.querySelector('#route4 thead th:last-child').textContent));
+
+      lines.push('-- W12: banners that wait');
+      U.banner('Pick one: <button type="button" class="link-btn">this</button>', 'info', 200);
+      return wait(400).then(function () {
+        ok('a banner holding a button stays past its time', shown('banner'));
+        U.banner('Hello.', 'info', 300);
+        $('banner').dispatchEvent(new w.PointerEvent('pointerenter', { pointerType: 'mouse' }));
+        return wait(450);
+      }).then(function () {
+        ok('any other waits while the pointer is on it', shown('banner'));
+        $('banner').dispatchEvent(new w.PointerEvent('pointerleave', { pointerType: 'mouse' }));
+        return wait(450);
+      }).then(function () {
+        ok('and goes once it leaves', !shown('banner'));
+        // W13 is in W:\tools\docs.css, outside the folder the sweep serves; it is checked by hand.
+        return w.fetch('../docs/student.html').then(function (r) { return r.text(); });
+      }).then(function (html) {
+        ok('W9: the student guide has a Keyboard section', /id="keyboard"/.test(html) && /Shift\+F10/.test(html));
+        ok('no script errors in the page', errors.length === 0, errors.join(' | '));
+        return builderPart();
+      });
+    }).then(function () { finish(); }).catch(function (e) { finish(e); });
+  });
+
+  // ---- W14: the Scenario Builder ------------------------------------------------------
+  function builderPart() {
+    lines.push('-- W14: the Scenario Builder');
+    var f2 = document.createElement('iframe');
+    f2.style.width = '1280px'; f2.style.height = '900px';
+    document.body.appendChild(f2);
+    f2.src = '../index.html#edit';
+    return new Promise(function (resolve, reject) {
+      var tries = 0;
+      (function check() {
+        var w = f2.contentWindow, d = f2.contentDocument;
+        if (w && w.FlightPath && w.FlightPath.builder && w.FlightPath.builder.shown() && d.querySelector('#layer-devices g.dev')) return resolve();
+        if (++tries > 120) return reject(new Error('the builder never came up'));
+        setTimeout(check, 50);
+      })();
+    }).then(function () {
+      var w = f2.contentWindow, d = f2.contentDocument, B = w.FlightPath.builder;
+      function key(el, k) { var e = new w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }); el.dispatchEvent(e); }
+      function cur() { var st = B.state(); return st.data[st.cur.kind][st.cur.i]; }
+      var g = d.querySelector('#layer-devices g.dev[data-id="R1"]');
+      g.focus(); key(g, 'Enter');
+      ok('Enter on a device selects it for the panel', B.state().sel && B.state().sel.id === 'R1' && /Ports/.test(d.getElementById('b-props').textContent));
+      var port = d.querySelector('#b-props input[data-port]'), un = d.querySelector('#b-props [data-act="unwire"]');
+      ok('its port fields and Unwire buttons are named for their ports', / port .+, its name$/.test(port.getAttribute('aria-label')) && /^Unwire \S+ from /.test(un.getAttribute('aria-label')),
+         port.getAttribute('aria-label') + ' | ' + un.getAttribute('aria-label'));
+      var groups = d.querySelectorAll('#b-props .b-chips[role="group"], #b-props .b-swatches[role="group"]');
+      ok('each row of chips or swatches is a group named by its heading', groups.length >= 2 && Array.prototype.every.call(groups, function (x) { return !!x.getAttribute('aria-label'); }),
+         groups.length + ' groups');
+      var x0 = cur().devices.filter(function (x) { return x.id === 'R1'; })[0].x;
+      key(d.querySelector('#layer-devices g.dev[data-id="R1"]'), 'ArrowRight');
+      var x1 = cur().devices.filter(function (x) { return x.id === 'R1'; })[0].x;
+      ok('the arrow keys move what is selected, and it keeps focus', x1 === x0 + 10 && d.activeElement === d.querySelector('#layer-devices g.dev[data-id="R1"]'), x0 + ' to ' + x1);
+      B.act('undo');
+      ok('and Undo takes the step back', cur().devices.filter(function (x) { return x.id === 'R1'; })[0].x === x0);
+      document.body.removeChild(f2);
+    });
+  }
+})();
+</script>
+</body></html>

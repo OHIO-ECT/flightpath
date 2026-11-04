@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FlightPath Documentation</title>
+<link rel="stylesheet" href="../../docs.css">
+<link rel="icon" type="image/png" sizes="32x32" href="../images/favicon-32.png">
+</head>
+<body>
+<header class="page-header">
+  <a class="back-link" href="../index.html">&larr; Open FlightPath</a>
+  <h1>FlightPath Documentation</h1>
+  <p class="subtitle">IPv4 static routing, one hop at a time. Add the routes, then watch every packet find its way, or fail to.</p>
+</header>
+
+<main class="doc-body">
+
+<h2 id="what-is-flightpath">What is FlightPath?</h2>
+<p><strong>FlightPath</strong> is a single-page static routing trainer. Each network code builds a small network of routers, LANs and PCs, drawn the way the ITS 2300 exercises draw them: pastel LAN boxes, an Internet cloud at the top, interface names and addresses beside every router port. Every address is already set and every router already has its default route. What is missing is the static routes, and adding them is the whole exercise.</p>
+<p>The lesson it exists to teach is one sentence:</p>
+<blockquote>
+<p><strong>A router forwards only toward networks it knows, and a reply needs a route back.</strong> A static route names a destination network and a next hop on a network the router is connected to; a ping works only when every router on the way there, and every router on the way back, knows where to send it.</p>
+</blockquote>
+<p>Open FlightPath at <a href="../index.html">../index.html</a>, or pick a guide below.</p>
+
+<h2 id="how-it-is-built">How it is built, and why that matters to you</h2>
+<p>Two decisions shape everything in these guides.</p>
+<p><strong>A code names a network, not anyone's progress.</strong> A code such as <code>FP1-10A7K3QZ</code> rebuilds the same routers, the same addresses and the same layout for everyone who opens it, so an instructor can hand a class one known starting point. The routes a student adds are kept in that student's browser, under that code.</p>
+<p><strong>Nothing is faked.</strong> Every ping, traceroute and name lookup is worked out hop by hop from the route tables on screen: longest match first, connected routes before static ones, NAT at the edge router, and a reply that has to find its own way home. The balls on the wires and the rows in a sniffer replay exactly that trip, so what you see is what the routes do.</p>
+
+<h2 id="what-you-will-do">What you will do</h2>
+<ul>
+  <li><strong>Look.</strong> Hover a router to see its route table, a PC to see what DHCP gave it, or a wire to see its network. The IP Grid lists every network, its usable range and its gateway.</li>
+  <li><strong>Route.</strong> Double-click a router and add routes on its Routes tab, or type the VyOS commands in its Terminal tab, as on the lab routers.</li>
+  <li><strong>Test.</strong> Double-click a PC for a Linux terminal and ping or traceroute anything, 8.8.8.8 and google.com included. The packets ride the wires as coloured balls.</li>
+  <li><strong>Sniff.</strong> Double-click a wire to capture what crosses it, with Wireshark's columns: the edge router's NAT and the TTL counting down are right there in the rows.</li>
+  <li><strong>Finish.</strong> The Paths meter in the toolbar counts the paths that work. Every PC to every other PC, and every PC to the Internet, turns it green.</li>
+</ul>
+
+<h2 id="who-uses-it">Who uses it</h2>
+<ul>
+  <li><strong>Students</strong> open a code or an assignment link, add the routes, and test until every path is green. The Student Guide walks that loop end to end.</li>
+  <li><strong>Faculty</strong> pick a level, post one code for the whole class or an assignment link that gives every student their own numbers, and decide what to collect. There is no answer key to distribute and no server to run.</li>
+  <li><strong>Maintainers</strong> work from the Maintainer Notes: the code grammar, the generator, the forwarding engine, the windows and sniffers, and the test harnesses.</li>
+</ul>
+
+<h2 id="under-the-hood">Under the hood</h2>
+<p>FlightPath is one HTML page, one stylesheet and seventeen small vanilla-JavaScript modules under a single global namespace. No build step, no framework, no external resources and no network access of any kind: double-clicking <code>index.html</code> runs it. It works with a mouse, a pen or a finger, on a laptop, a tablet or a phone.</p>
+
+</main>
+
+<section class="index-intro">
+  <p><strong>Ready to start?</strong> Pick the guide that matches your role. All three assume you have FlightPath open in another tab. <a href="../index.html">Launch FlightPath</a> if you do not.</p>
+</section>
+
+<nav class="index-grid" aria-label="Documentation guides">
+
+  <a class="tile" href="student.html">
+    <h2>Student Guide</h2>
+    <p>Reading the picture, the IP Grid, adding a route and why one goes inactive, the router and PC terminals, the packet colours, sniffers, the dock, and what each failure means.</p>
+  </a>
+
+  <a class="tile" href="faculty.html">
+    <h2>Faculty Guide</h2>
+    <p>The levels, network codes and assignment links, what a student's work is and where it lives, what to collect, and the routes each level needs.</p>
+  </a>
+
+  <a class="tile tile-secondary" href="maintainer.html">
+    <h2>Maintainer Notes</h2>
+    <p>The code grammar, the generator's addressing rules, the forwarding engine and NAT, the saved edits, the packet and sniffer hooks, the windows and the test harnesses.</p>
+  </a>
+
+</nav>
+
+<footer class="page-footer">
+  <p>FlightPath is an Izzy Tool at the Interactive Zone @ ECT. Ohio University, Scripps College of Communications, J. Warren McClure School of Emerging Communication Technologies. Maintainer reference: <a href="../README.md">README.md</a>.</p>
+</footer>
+</body>
+</html>

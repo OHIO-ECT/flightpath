@@ -1,0 +1,272 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>S1 scenarios</title>
+<style>iframe { width: 1280px; height: 900px; border: 1px solid #ccc; }</style></head>
+<body>
+<pre id="out">running...</pre>
+<iframe id="app" title="application under test"></iframe>
+<script src="../src/rng.js"></script>
+<script src="../src/net.js"></script>
+<script src="../src/scenarios.js"></script>
+<script src="../src/levels.js"></script>
+<script src="../src/codes.js"></script>
+<script>
+// S1 and S2: the Scenarios pull-down in the booted page, ENE's drawer in
+// place of the New Network dialog. Opening and closing it every way,
+// practice networks with and without Grid, the handout's exercises, their
+// links, Load a Code, and the phone layout. Over http, as f4.
+(function () {
+  var lines = [], pass = 0, fail = 0, errors = [];
+  function ok(label, cond, detail) {
+    if (cond) { pass++; lines.push('PASS ' + label); }
+    else { fail++; lines.push('FAIL ' + label + (detail ? ' :: ' + detail : '')); }
+  }
+  var KEYS = ['flightpath.welcome', 'flightpath.progress', 'flightpath.theme'];
+  function clean() { KEYS.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* storage off */ } }); }
+  function finish(err) {
+    if (err) { fail++; lines.push('FAIL threw :: ' + (err.stack || err)); }
+    clean();
+    document.getElementById('out').textContent =
+      lines.join('\n') + '\n\n' + (fail === 0 ? 'ALL ' + pass + ' PASS' : (fail + ' FAILED, ' + pass + ' passed'));
+    document.title = fail === 0 ? 'PASS ' + pass : 'FAIL ' + fail;
+  }
+  if (!/^https?:$/.test(location.protocol)) { lines.push('FAIL this harness needs http; run testing/sweep.py'); fail++; finish(); return; }
+  clean();
+  localStorage.setItem('flightpath.welcome', '1');
+  var CODE = window.FlightPath.codes.encode({ level: 2, opts: 0, seed: 2468 });
+  var frame = document.getElementById('app');
+  function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function waitReady(cb, tries) {
+    var w = frame.contentWindow, d = frame.contentDocument;
+    if (w && w.FlightPath && w.FlightPath.model && w.FlightPath.model.base() && d.querySelector('#layer-devices g.dev')) return cb(w, d);
+    if ((tries || 0) > 100) return finish(new Error('the page never finished booting'));
+    setTimeout(function () { waitReady(cb, (tries || 0) + 1); }, 50);
+  }
+  frame.addEventListener('load', function () { frame.contentWindow.addEventListener('error', function (e) { errors.push(e.message); }); });
+  frame.src = '../index.html#' + CODE;
+
+  waitReady(function (w, d) {
+    var FP = w.FlightPath, M = FP.model, $ = function (id) { return d.getElementById(id); };
+    function open() { return !$('scen-drawer').classList.contains('hidden'); }
+    function rows(id) { return d.querySelectorAll('#' + id + ' .scen-row'); }
+    function bannerText() { return $('banner').classList.contains('hidden') ? '' : $('banner').textContent; }
+
+    Promise.resolve().then(function () {
+      lines.push('-- the button (S2)');
+      var b = $('scen-btn');
+      ok('the toolbar button reads Scenarios, with a chevron', /^Scenarios/.test(b.textContent.trim()) && !!b.querySelector('.chev'));
+      ok('New Network is gone from the page', d.body.textContent.indexOf('New Network') < 0 && !$('new-modal'));
+      ok('the main menu has no Scenarios item (the user, 2026-11-03)', !d.querySelector('#menu [data-action$="scenarios"]') &&
+         Array.prototype.every.call(d.querySelectorAll('#menu .drawer-item'), function (x) { return x.textContent.trim() !== 'Scenarios'; }));
+
+      lines.push('-- opening and closing');
+      ok('the drawer starts closed', !open() && b.getAttribute('aria-expanded') === 'false');
+      b.click();
+      var br = b.getBoundingClientRect(), dr = $('scen-drawer').getBoundingClientRect();
+      ok('the button drops the drawer just under itself, right edges lined up', open() && b.getAttribute('aria-expanded') === 'true' &&
+         dr.top >= br.bottom && dr.top - br.bottom < 10 && Math.abs(dr.right - br.right) < 2, JSON.stringify([br.bottom, dr.top, br.right, dr.right]));
+      var kids = Array.prototype.map.call($('scen-drawer').children, function (x) { return x.id; }).join();
+      ok('the drawer is four flyouts and nothing else: Practice Networks, Exercises, Topologies, Generated Networks',
+         kids === 'scen-practice-parent,scen-ex-parent,scen-topo-parent,scen-fly-parent' &&
+         Array.prototype.map.call(d.querySelectorAll('#scen-drawer > .fly-parent > .fly-btn .drawer-item-name'), function (x) { return x.textContent.replace(/\s*current$/, ''); }).join() ===
+         'Practice Networks,Exercises,Topologies,Generated Networks' && !d.querySelector('#scen-drawer .scen-cat, #scen-drawer p'), kids);
+      ok('every practice level, generated size and handout exercise has its row', rows('scen-practice').length === FP.levels.list.filter(function (l) { return !l.generated && !l.group; }).length &&
+         rows('scen-generated').length === 4 && rows('scen-exercises').length === 4);
+      ok('each row has a name, a description and a Link button', Array.prototype.every.call(d.querySelectorAll('#scen-drawer .scen-row'), function (r) {
+        return !!r.querySelector('.drawer-item-name') && r.querySelector('.drawer-item-desc').textContent.length > 20 && r.querySelector('.scen-link').textContent === 'Link';
+      }));
+      var cur = d.querySelector('#scen-practice .scen-item.current');
+      ok('the network on screen is marked current, and so is its flyout', !!cur && cur.getAttribute('data-level') === '2' && /current/.test(cur.textContent) &&
+         /current/.test(d.querySelector('#scen-practice-parent .fly-btn').textContent) && !/current/.test(d.querySelector('#scen-ex-parent .fly-btn').textContent));
+      ok('the flyouts start shut', d.querySelectorAll('#scen-drawer .fly:not(.hidden)').length === 0);
+      d.querySelector('#scen-practice-parent .fly-btn').click();
+      var pr = $('scen-practice').getBoundingClientRect(), dr0 = $('scen-drawer').getBoundingClientRect();
+      ok('Practice Networks opens beside the list, to its left', !$('scen-practice').classList.contains('hidden') && pr.right <= dr0.left + 1 && pr.left >= 0,
+         JSON.stringify([pr.left, pr.right, dr0.left]));
+      d.querySelector('#scen-ex-parent .fly-btn').click();
+      ok('Exercises opens in its place: one flyout at a time', $('scen-practice').classList.contains('hidden') && !$('scen-exercises').classList.contains('hidden'));
+      ok('the exercises are named as the handout names them', Array.prototype.map.call(d.querySelectorAll('#scen-exercises .scen-item .drawer-item-name'), function (x) { return x.textContent; }).join() ===
+         'Exercise 1,Exercise 2,Exercise 3,Exercise 4');
+      var ho = $('scen-exercises').lastElementChild;
+      ok('and end with the handout to download, as a PDF', ho && ho.tagName === 'A' && ho.classList.contains('scen-handout') && /docs\/ipv4-static-routing-exercises\.pdf$/.test(ho.href) &&
+         ho.getAttribute('download') === 'IPv4 Static Routing Exercises.pdf' && /Download the Handout \(PDF\)/.test(ho.textContent) && ho.offsetParent !== null,
+         ho && ho.outerHTML);
+      b.click();
+      ok('the button closes it again', !open());
+      b.click();
+      $('canvas').dispatchEvent(new w.MouseEvent('click', { bubbles: true }));
+      ok('a click elsewhere closes it', !open());
+      b.click();
+      d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      ok('Escape closes it', !open());
+      $('level-badge').click();
+      ok('the level badge opens it', open());
+      $('level-badge').click();
+      ok('the level badge closes it again', !open());
+
+      lines.push('-- practice networks');
+      b.click();
+      d.querySelector('#scen-practice [data-level="3"]').click();
+      ok('a practice row opens a fresh network at its level and closes the drawer', M.base().level === 3 && M.code() !== CODE && !M.gridMode() && !open() &&
+         /^FP1-30/.test(M.code()), M.code());
+      ok('the Grid and OSPF options are in the menu, not the drawer', !d.querySelector('#scen-drawer input[type="checkbox"]') &&
+         !!d.querySelector('#menu [data-action="toggle-grid"]') && !!d.querySelector('#menu [data-action="toggle-ospf"]'));
+      var seed3 = M.info().seed, code3 = M.code();
+      $('menu-btn').click();
+      d.querySelector('#menu [data-action="toggle-grid"]').click();
+      ok('turning Grid on in the menu makes this level a Grid network, same seed', M.base().level === 3 && M.gridMode() && M.info().seed === seed3 &&
+         /^FP1-31/.test(M.code()), M.code());
+      ok('a new network clears the last one\'s banner, then shows its own', /This is a Grid network/.test(bannerText()));
+      ok('and the menu stays open, its badge On', !$('menu').classList.contains('hidden') && d.querySelector('#menu [data-role="grid-state"]').textContent === 'On');
+      $('menu-btn').click();
+      b.click();
+      d.querySelector('#scen-practice [data-level="1"]').click();
+      ok('and a new practice network has it', M.base().level === 1 && M.gridMode() && /^FP1-11/.test(M.code()), M.code());
+      b.click();
+      // Copying goes through the clipboard, which answers later.
+      d.querySelector('#scen-practice .scen-link[data-level="2"]').click();
+      return delay(200);
+    }).then(function () {
+      var b = $('scen-btn');
+      ok('a practice row\'s Link copies an assignment link, Grid included', /#FPO-21/.test(bannerText()) && !open(), bannerText());
+      $('menu-btn').click();
+      d.querySelector('#menu [data-action="toggle-grid"]').click();
+      $('menu-btn').click();
+      b.click();
+      d.querySelector('#scen-practice .scen-link[data-level="4"]').click();
+      return delay(200);
+    }).then(function () {
+      var b = $('scen-btn');
+      ok('and without Grid, the plain one', /#FPO-40/.test(bannerText()), bannerText());
+
+      lines.push('-- generated networks (S4), in a flyout');
+      b.click();
+      var flyBtn = d.querySelector('#scen-drawer [data-action="toggle-generated"]');
+      ok('a Generated Networks flyout row is the last thing in the list', flyBtn && /Generated Networks/.test(flyBtn.textContent) &&
+         !$('scen-fly-parent').nextElementSibling && !d.querySelector('#scen-drawer form'));
+      ok('its sizes start hidden', $('scen-generated').classList.contains('hidden') && flyBtn.getAttribute('aria-expanded') === 'false');
+      flyBtn.click();
+      var fr = $('scen-generated').getBoundingClientRect(), dr = $('scen-drawer').getBoundingClientRect();
+      ok('a click opens it beside the list, to its left', !$('scen-generated').classList.contains('hidden') && fr.right <= dr.left + 1 && fr.left >= 0 &&
+         flyBtn.getAttribute('aria-expanded') === 'true', JSON.stringify([fr.left, fr.right, dr.left]));
+      ok('it holds Simple, Small, Medium and Large', Array.prototype.map.call(d.querySelectorAll('#scen-generated .drawer-item-name'), function (x) { return x.textContent; }).join() ===
+         'Simple,Small,Medium,Large');
+      d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      ok('Escape closes the flyout first, then the list', $('scen-generated').classList.contains('hidden') && open());
+      flyBtn.click();
+      d.querySelector('#scen-generated [data-level="6"]').click();
+      ok('a generated row opens a fresh Generated Medium network', M.base().level === 6 && /^FP1-60/.test(M.code()) && /Generated Medium/.test($('level-badge').textContent),
+         M.code());
+      b.click();
+      ok('it is marked current in the flyout, and the flyout row says so', !!d.querySelector('#scen-generated .scen-item.current[data-level="6"]') &&
+         /current/.test(d.querySelector('#scen-drawer [data-action="toggle-generated"]').textContent));
+      b.click();
+      $('menu-btn').click();
+      d.querySelector('#menu [data-action="toggle-grid"]').click();
+      ok('Grid works on a generated network too', M.base().level === 6 && M.gridMode() && /^FP1-61/.test(M.code()), M.code());
+      d.querySelector('#menu [data-action="toggle-grid"]').click();
+      $('menu-btn').click();
+
+      lines.push('-- handout exercises');
+      b.click();
+      d.querySelector('#scen-exercises [data-ex="3"]').click();
+      ok('an exercise row opens the handout\'s network, with no banner left over', M.code() === 'FPX-3' && M.base().fixed === 3 && !open() && bannerText() === '');
+      ok('the badge names it', /Exercise 3/.test($('level-badge').textContent) && $('code-chip').textContent === 'FPX-3');
+      ok('and the address bar carries it', /#FPX-3$/.test(w.location.href));
+      b.click();
+      ok('it is marked current, and no practice network is', !!d.querySelector('#scen-exercises .scen-item.current[data-ex="3"]') && !d.querySelector('#scen-practice .scen-item.current') &&
+         /current/.test(d.querySelector('#scen-ex-parent .fly-btn').textContent));
+      d.querySelector('#scen-exercises .scen-link[data-ex="4"]').click();
+      return delay(200);
+    }).then(function () {
+      ok('an exercise\'s Link is the same network for everyone', /#FPX-4/.test(bannerText()) && /the same network for everyone/.test(bannerText()), bannerText());
+      return fetch($('scen-exercises').lastElementChild.href).then(function (r) { return r.arrayBuffer().then(function (buf) { return { st: r.status, head: String.fromCharCode.apply(null, new Uint8Array(buf.slice(0, 5))), n: buf.byteLength }; }); });
+    }).then(function (pdf) {
+      ok('the handout is there to download, and is a PDF', pdf.st === 200 && pdf.head === '%PDF-' && pdf.n > 100000, JSON.stringify(pdf));
+      $('menu-btn').click();
+      d.querySelector('#menu [data-action="copy-this-assignment"]').click();
+      return delay(200);
+    }).then(function () {
+      var b = $('scen-btn');
+      ok('Copy Assignment Link on an exercise copies the exercise itself', /#FPX-3/.test(bannerText()), bannerText());
+
+      lines.push('-- Load a Code (M3), in the main menu');
+      $('menu-btn').click();
+      d.querySelector('#menu [data-action="open-load"]').click();
+      ok('Load a Code is the menu\'s first item and opens its dialog', !$('load-modal').classList.contains('hidden') && $('menu').classList.contains('hidden') &&
+         $('menu').firstElementChild.getAttribute('data-action') === 'open-load' && d.activeElement === $('load-input'));
+      $('load-input').value = 'FP1-ZZZZZZZZ';
+      $('load-form').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+      ok('a bad code says why and keeps the dialog open', /no level|not a FlightPath code|newer FlightPath/.test($('load-msg').textContent) && !$('load-modal').classList.contains('hidden'), $('load-msg').textContent);
+      $('load-input').value = ' fpx-1 ';
+      $('load-form').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+      ok('a good one loads and closes it', M.code() === 'FPX-1' && $('load-modal').classList.contains('hidden'));
+      $('menu-btn').click();
+      d.querySelector('#menu [data-action="open-load"]').click();
+      ok('reopening clears the old code and message', $('load-msg').textContent === '' && $('load-input').value === '');
+      d.querySelector('[data-action="close-load"]').click();
+
+      lines.push('-- the main menu (M2), ENE\'s layout');
+      $('menu-btn').click();
+      var labels = Array.prototype.map.call(d.querySelectorAll('#menu > .drawer-item, #menu > .drawer-section, #menu > .fly-parent > .fly-btn'), function (x) {
+        return x.textContent.replace(/\s+/g, ' ').replace(/ ?\u25B8/, '').trim();
+      });
+      ok('top level: Load a Code, IP Grid, a Network section, then Share, Settings and Docs flyouts, About last', labels.join(' | ') ===
+         'Load a Code | IP Grid | Network | Plan the IP Grid Off | Route by OSPF Off | IPv6 Off | Start This Network Over | Share | Settings | Docs | About', labels.join(' | '));
+      ok('the copy items are in Share, Dark Mode, Reset Layout and Clear All Local Data in Settings, the guides in Docs',
+         d.querySelectorAll('#menu-share [data-action^="copy-"]').length === 3 && !!d.querySelector('#menu-settings [data-action="cycle-theme"]') &&
+         !!d.querySelector('#menu-settings [data-action="reset-layout"]') && !!d.querySelector('#menu-settings [data-action="clear-local"]') &&
+         !!d.querySelector('#menu-docs [data-action="open-gs"]') && !!d.querySelector('#menu-docs [data-action="open-help"]') && !!d.querySelector('#menu-docs a[href="docs/index.html"]'));
+      ok('the flyouts start shut', d.querySelectorAll('#menu .fly:not(.hidden)').length === 0);
+      d.querySelector('#menu [aria-controls="menu-share"]').click();
+      var sr = $('menu-share').getBoundingClientRect(), mr = $('menu').getBoundingClientRect();
+      ok('Share flies out to the menu\'s left', !$('menu-share').classList.contains('hidden') && sr.right <= mr.left + 1 && sr.left >= 0, JSON.stringify([sr.left, sr.right, mr.left]));
+      d.querySelector('#menu [aria-controls="menu-settings"]').click();
+      ok('opening Settings shuts Share: one flyout at a time', $('menu-share').classList.contains('hidden') && !$('menu-settings').classList.contains('hidden'));
+      var theme0 = d.querySelector('#menu-settings [data-role="theme-state"]').textContent;
+      d.querySelector('#menu-settings [data-action="cycle-theme"]').click();
+      ok('Dark Mode cycles from inside Settings, and the menu stays open', d.querySelector('#menu-settings [data-role="theme-state"]').textContent !== theme0 &&
+         !$('menu').classList.contains('hidden'));
+      while (d.querySelector('#menu-settings [data-role="theme-state"]').textContent !== theme0) d.querySelector('#menu-settings [data-action="cycle-theme"]').click();
+      d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      ok('Escape shuts the flyout first', $('menu-settings').classList.contains('hidden') && !$('menu').classList.contains('hidden'));
+      d.querySelector('#menu [aria-controls="menu-docs"]').click();
+      d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      d.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      ok('then the menu', $('menu').classList.contains('hidden'));
+      d.querySelector('#menu [aria-controls="menu-docs"]').click();
+      $('menu-btn').click();
+      $('menu-btn').click();
+      ok('a menu opened again has its flyouts shut', d.querySelectorAll('#menu .fly:not(.hidden)').length === 0);
+      $('menu-btn').click();
+
+      lines.push('-- on a phone');
+      frame.style.width = '390px';
+      frame.style.height = '844px';
+      return delay(150);
+    }).then(function () {
+      ok('the toolbar button steps aside', w.getComputedStyle($('scen-btn')).display === 'none');
+      $('level-badge').click();
+      var dr = $('scen-drawer').getBoundingClientRect(), mr = $('menu-btn').getBoundingClientRect();
+      ok('the badge opens the drawer under the menu button, on the screen', open() && dr.left >= 0 && dr.right <= w.innerWidth + 1 && dr.top >= mr.bottom,
+         JSON.stringify([dr.left, dr.right, w.innerWidth, dr.top, mr.bottom]));
+      ok('the badge is short', /Ex 1/.test($('level-badge').textContent) && w.getComputedStyle($('level-badge').querySelector('.badge-full')).display === 'none');
+      d.querySelector('#scen-drawer [data-action="toggle-generated"]').click();
+      var fr2 = $('scen-generated').getBoundingClientRect();
+      ok('on a phone the flyout opens under its row, inside the list', $('scen-generated').classList.contains('inline') && fr2.left >= 0 && fr2.right <= w.innerWidth + 1,
+         JSON.stringify([fr2.left, fr2.right]));
+      $('level-badge').click();
+      $('menu-btn').click();
+      d.querySelector('#menu [aria-controls="menu-share"]').click();
+      var fr3 = $('menu-share').getBoundingClientRect();
+      ok('and the menu\'s flyouts open under their rows too', $('menu-share').classList.contains('inline') && fr3.left >= 0 && fr3.right <= w.innerWidth + 1);
+      $('menu-btn').click();
+      $('level-badge').click();
+      frame.style.width = '1280px';
+      frame.style.height = '900px';
+      ok('no script errors in the page', errors.length === 0, errors.join(' | '));
+      finish();
+    }).catch(function (e) { finish(e); });
+  });
+})();
+</script>
+</body></html>

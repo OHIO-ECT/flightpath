@@ -1,0 +1,347 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>V1 IPv6</title>
+<style>iframe { width: 1280px; height: 900px; border: 1px solid #ccc; }</style></head>
+<body>
+<pre id="out">running...</pre>
+<iframe id="app" title="application under test"></iframe>
+<script src="../src/rng.js"></script>
+<script src="../src/net.js"></script>
+<script src="../src/scenarios.js"></script>
+<script src="../src/levels.js"></script>
+<script src="../src/codes.js"></script>
+<script>
+// V1: the IPv6 option. The code's bit, the addressing (the site /48, a /64
+// a LAN numbered as the LAN is, ::1 on a gateway port, SLAAC from the MAC
+// ip a prints, link-local), forwarding (no NAT, the ISP's route to the
+// site, a PC's link-local default route, a missing route back), adding,
+// refusing, saving and reloading IPv6 routes, the Linux and VyOS commands,
+// the drawing, the IP Grid, the sniffer's words, the menu switch and the
+// router window. IPv4 is unchanged beside it. Over http, as f4.
+(function () {
+  var lines = [], pass = 0, fail = 0, errors = [];
+  function ok(label, cond, detail) {
+    if (cond) { pass++; lines.push('PASS ' + label); }
+    else { fail++; lines.push('FAIL ' + label + (detail ? ' :: ' + detail : '')); }
+  }
+  var KEYS = ['flightpath.welcome', 'flightpath.progress', 'flightpath.theme'];
+  function clean() { KEYS.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* storage off */ } }); }
+  function finish(err) {
+    if (err) { fail++; lines.push('FAIL threw :: ' + (err.stack || err)); }
+    clean();
+    document.getElementById('out').textContent =
+      lines.join('\n') + '\n\n' + (fail === 0 ? 'ALL ' + pass + ' PASS' : (fail + ' FAILED, ' + pass + ' passed'));
+    document.title = fail === 0 ? 'PASS ' + pass : 'FAIL ' + fail;
+  }
+  if (!/^https?:$/.test(location.protocol)) { lines.push('FAIL this harness needs http; run testing/sweep.py'); fail++; finish(); return; }
+  clean();
+  localStorage.setItem('flightpath.welcome', '1');
+  var C = window.FlightPath.codes;
+  var SEED = 4242, CODE = C.encode({ level: 4, opts: 4, seed: SEED });
+  var frame = document.getElementById('app');
+  function waitReady(cb, tries) {
+    var w = frame.contentWindow, d = frame.contentDocument;
+    if (w && w.FlightPath && w.FlightPath.model && w.FlightPath.model.base() && d.querySelector('#layer-devices g.dev')) return cb(w, d);
+    if ((tries || 0) > 100) return finish(new Error('the page never finished booting'));
+    setTimeout(function () { waitReady(cb, (tries || 0) + 1); }, 50);
+  }
+  frame.addEventListener('load', function () { frame.contentWindow.addEventListener('error', function (e) { errors.push(e.message); }); });
+  frame.src = '../index.html#' + CODE;
+
+  waitReady(function (w, d) {
+    var FP = w.FlightPath, M = FP.model, E = FP.engine, G = FP.gen, N6 = FP.net6, $ = function (id) { return d.getElementById(id); };
+    var B = function (n) { return w.BigInt(n); };
+    function nw() { return M.effective(); }
+    function n6() { return nw().v6; }
+    function c6(n, p) { return N6.formatCidr(n, p); }
+    function text(ls) { return ls.map(function (l) { return l.text; }).join('\n'); }
+    function goals(fam) { return E.goals(nw()).filter(function (g) { return g.family === fam; }); }
+    function allOk(fam) { return goals(fam).every(function (g) { return g.ok; }); }
+    function failing(fam) { return goals(fam).filter(function (g) { return !g.ok; }).map(function (g) { return g.label + ' ' + g.status; }).join(', '); }
+    function solve6() {
+      var s = G.solution(G.project6(M.base())), bad = [];
+      Object.keys(s).forEach(function (rid) { s[rid].forEach(function (r) { var x = M.addRoute6(rid, c6(r.network, r.prefix), N6.format(r.via)); if (!x.ok) bad.push(x.error); }); });
+      return bad;
+    }
+    var quiet = { animatePing: function () { return Promise.resolve(); }, animateTrace: function () { return Promise.resolve(); } };
+    function term(id) { var host = d.createElement('div'); d.body.appendChild(host); return FP.term.create(host, id, quiet); }
+    function after(t, cmd) { var n = t.text().length; return Promise.resolve(t.run(cmd)).then(function () { return t.text().slice(n); }); }
+
+    Promise.resolve().then(function () {
+      lines.push('-- the code');
+      ok('bit 4 is IPv6: the code decodes, and the network has an IPv6 face', !C.decode(CODE).error && M.v6Mode() && n6() && n6().family === 6, CODE);
+      ok('bit 8 is still unknown', !!C.decode(C.encode({ level: 4, opts: 0, seed: SEED }).replace(/^FP1-40/, 'FP1-48')).error);
+      var plain = G.build(C.decode(C.encode({ level: 4, opts: 0, seed: SEED }))), again = G.build(C.decode(CODE));
+      // As with Grid and OSPF, the option is part of the seed: the code has numbers of its own, the same every time.
+      ok('the code builds the same network every time, IPv4 and IPv6', M.base().lans.every(function (l, i) {
+        return l.network === again.lans[i].network && l.prefix === again.lans[i].prefix && l.network6 === again.lans[i].network6;
+      }) && M.base().devices.every(function (dv, i) { return dv.ifaces.every(function (f, k) { return f.ip === again.devices[i].ifaces[k].ip && f.ip6 === again.devices[i].ifaces[k].ip6; }); }));
+      ok('a plain network has no IPv6 face and only IPv4 goals', !plain.block6 && E.goals(nw()).some(function (g) { return g.family === 4; }));
+
+      lines.push('-- the addressing');
+      var blk = n6().block;
+      ok('the site is a /48 of 2001:db8::/32', blk.prefix === 48 && N6.align(blk.network, 32) === N6.parse('2001:db8::'), c6(blk.network, blk.prefix));
+      var lanOk = n6().lans.filter(function (l) { return l.kind !== 'wan'; }).every(function (l) {
+        var m = /^LAN(\d+)$/.exec(l.id);
+        return l.prefix === 64 && N6.align(l.network, 48) === blk.network && (!m || ((l.network >> B(64)) & B(0xffff)) === B(+m[1]));
+      });
+      ok('every LAN is a /64 in it, numbered as the LAN is (LAN3 is :3:)', lanOk);
+      var wan = n6().lanById.WAN, isp = n6().devById.NET.ifaces[0], edge = null;
+      n6().devices.forEach(function (dv) { dv.ifaces.forEach(function (f) { if (f.role === 'wan') edge = f; }); });
+      ok('the WAN is the ISP\'s own /64, the ISP ::1 and the edge router ::2', N6.align(wan.network, 32) === N6.parse('2001:db8::') &&
+         ((wan.network >> B(80)) & B(0xffff)) === B(0xffff) && isp.ip === (wan.network | B(1)) && edge.ip === (wan.network | B(2)));
+      var portsOk = true, pcsOk = true;
+      n6().devices.forEach(function (dv) {
+        dv.ifaces.forEach(function (f) {
+          var net6 = n6().lanById[f.lan].network, iid = f.ip & ((B(1) << B(64)) - B(1));
+          if (f.role === 'gw' && iid !== B(1)) portsOk = false;
+          if ((f.role === 'peer' || f.role === 'link') && iid < B(2)) portsOk = false;
+          if (f.ll !== N6.join(N6.LINK_LOCAL, N6.eui64(f.mac))) portsOk = false;
+          if (dv.type === 'client' && (f.ip !== N6.join(net6, N6.eui64(f.mac)) || f.mac !== FP.show.mac(dv.id, f.name))) pcsOk = false;
+        });
+      });
+      ok('a gateway port is ::1 and a peer ::2 or up, every port with its fe80:: address', portsOk);
+      ok('a PC\'s address is SLAAC: its LAN\'s /64 and the EUI-64 of the MAC ip a prints', pcsOk);
+
+      lines.push('-- forwarding');
+      ok('before any route, some IPv6 paths fail', !allOk(6), failing(6));
+      var v4before = goals(4).map(function (g) { return g.ok; }).join();
+      var bad = solve6();
+      ok('the IPv6 routes the answer gives are all taken', bad.length === 0, bad.join('; '));
+      ok('with them every IPv6 path works', allOk(6), failing(6));
+      ok('and the IPv4 paths are as they were', goals(4).map(function (g) { return g.ok; }).join() === v4before);
+      var pc = n6().devices.filter(function (x) { return x.type === 'client'; }), far = null;
+      pc.forEach(function (p) { if (!far && n6().devById[p.dhcpServer] && !n6().devById[p.dhcpServer].edge) far = p; });
+      var pr = E.ping(n6(), far.id, E.HOSTS[0].ip6);
+      ok('a ping to 2001:4860:4860::8888 is answered with no NAT: the PC\'s own address all the way', pr.status === 'reply' && pr.natAt === null &&
+         pr.fwd.every(function (h) { return h.src === far.ifaces[0].ip; }) && pr.rev.every(function (h) { return h.dst === far.ifaces[0].ip; }));
+      var ct = E.table(n6(), 'NET').filter(function (r) { return r.type === 'S'; })[0];
+      ok('the ISP routes the site\'s /48 to the edge router', ct && ct.network === blk.network && ct.prefix === 48 && ct.via === edge.ip && ct.active);
+      var pt = E.table(n6(), far.id).filter(function (r) { return r.prefix === 0; })[0];
+      ok('a PC\'s default route is its router\'s link-local address on eth0', pt && N6.isLinkLocal(pt.via) && pt.ifc === 'eth0' && pt.active && pt.selected);
+      var edgeId = n6().devices.filter(function (x) { return x.edge; })[0].id, farLan = n6().lanById[far.ifaces[0].lan];
+      var back = M.routes6(edgeId).filter(function (r) { return r.prefix === 64 && r.network === farLan.network; })[0];
+      M.removeRoute6(edgeId, back.network, back.prefix);
+      ok('without the edge router\'s route down to it, the reply is lost: a timeout', E.ping(n6(), far.id, E.HOSTS[0].ip6).status === 'timeout');
+      var re = M.addRoute6(edgeId, c6(back.network, 64), N6.format(back.via));
+      ok('and putting it back mends it', re.ok && allOk(6));
+      ok('a traceroute over IPv6 ends at the host, through the ISP\'s two core hops', (function () {
+        var t = E.trace(n6(), far.id, E.HOSTS[0].ip6), h = t.hops;
+        return t.status === 'done' && h[h.length - 1].ip === E.HOSTS[0].ip6 && h[h.length - 2].ip === E.TAIL6[1];
+      })());
+
+      lines.push('-- adding and refusing');
+      ok('a link-local next hop is refused', /link-local/.test(M.addRoute6('R2', '2001:db8:1:99::/64', 'fe80::1').error || ''));
+      ok('an address that is not a prefix is refused, with the prefix it is in', /2001:db8::\/64/.test(M.addRoute6('R2', '2001:db8::5/64', '2001:db8::1').error || ''));
+      ok('nonsense is refused', !!M.addRoute6('R2', 'lan3', '2001:db8::1').error && !!M.addRoute6('R2', '2001:db8:1:99::/64', 'next').error);
+      var dup = M.routes6('R2')[0];
+      ok('a second route to the same prefix is refused', /already has an IPv6 route/.test(M.addRoute6('R2', c6(dup.network, dup.prefix), '2001:db8::9').error || ''));
+      var w1 = M.addRoute6('R2', c6(blk.network | (B(0x77) << B(64)), 64), '2001:db8:9:9::1');
+      ok('a next hop on no network of the router is added, but inactive, and says so', w1.ok && /inactive/.test(w1.warn || ''), JSON.stringify(w1));
+      M.removeRoute6('R2', blk.network | (B(0x77) << B(64)), 64);
+      ok('default is ::/0', M.parseDest6('default').prefix === 0 && M.parseDest6('default').network === B(0));
+
+      lines.push('-- saving');
+      return new Promise(function (r) { setTimeout(r, 400); }).then(function () {
+        var saved = JSON.parse(localStorage.getItem('flightpath.progress'));
+        var rec = saved.byCode[M.code()];
+        ok('the IPv6 routes are saved as text', rec && rec.routes6 && Array.isArray(rec.routes6.R1) && typeof rec.routes6.R1[0][0] === 'string', JSON.stringify(rec && rec.routes6));
+        rec.routes6.R1.push(['not a prefix', '2001:db8::1'], ['2001:db8:5::/64', 'fe80::zz'], [1, 2]);
+        localStorage.setItem('flightpath.progress', JSON.stringify(saved));
+        var count = M.routes6('R1').length;
+        var here = M.code();
+        FP.app.go(C.encode({ level: 4, opts: 0, seed: SEED }));
+        FP.app.go(here);
+        ok('reloading the code picks them up, and a malformed saved one is dropped', M.routes6('R1').length === count && allOk(6), M.routes6('R1').length + ' vs ' + count);
+      });
+    }).then(function () {
+      lines.push('-- a PC\'s commands');
+      var pc = n6().devices.filter(function (x) { return x.type === 'client'; })[0], t = term(pc.id), mine = pc.ifaces[0];
+      return after(t, 'ip -6 a').then(function (o) {
+        ok('ip -6 a shows the SLAAC address and the link-local one, and no IPv4', o.indexOf('inet6 ' + c6(mine.ip, 64) + ' scope global') >= 0 &&
+           o.indexOf('inet6 ' + c6(mine.ll, 64) + ' scope link') >= 0 && !/\binet \d/.test(o), o);
+        return after(t, 'ip -6 route');
+      }).then(function (o) {
+        ok('ip -6 route: the prefix and a default route by way of fe80::, from the router\'s advertisement', /default via fe80::[0-9a-f:]+ dev eth0 proto ra/.test(o) &&
+           o.indexOf(c6(n6().lanById[mine.lan].network, 64) + ' dev eth0 proto ra') >= 0, o);
+        return after(t, 'ip a');
+      }).then(function (o) {
+        ok('ip a has the inet6 lines beside inet', /\binet \d/.test(o) && /inet6 2001:db8:/.test(o) && /inet6 fe80::/.test(o));
+        return after(t, 'ping -6 -c 1 2001:4860:4860::8888');
+      }).then(function (o) {
+        ok('ping -6 2001:4860:4860::8888 is answered', /64 bytes from 2001:4860:4860::8888: icmp_seq=1 ttl=\d+/.test(o) && /56 data bytes/.test(o), o);
+        return after(t, 'ping -c 1 2001:4860:4860::8888');
+      }).then(function (o) {
+        ok('so is a plain ping to an IPv6 address', /64 bytes from 2001:4860:4860::8888/.test(o), o);
+        return after(t, 'traceroute -6 2001:4860:4860::8888');
+      }).then(function (o) {
+        ok('traceroute -6 lists the hops, 80 byte packets', /80 byte packets/.test(o) && /2001:4860:0:1::2b31/.test(o) && /2001:4860:4860::8888 \(2001:4860:4860::8888\)/.test(o), o);
+        return after(t, 'ping -6 -c 1 8.8.8.8');
+      }).then(function (o) {
+        ok('ping -6 to an IPv4 address says the family is wrong', /Address family for hostname not supported/.test(o), o);
+        return after(t, 'help');
+      }).then(function (o) {
+        ok('help lists the IPv6 commands', /ping -6/.test(o) && /ip -6 route/.test(o));
+        t.dispose();
+      });
+    }).then(function () {
+      lines.push('-- a router\'s commands');
+      var r = term('R2'), lan = null;
+      n6().devById.R2.ifaces.forEach(function (f) { if (f.role === 'gw' && n6().lanById[f.lan].kind === 'lan') lan = f; });
+      return after(r, 'show ipv6 route').then(function (o) {
+        ok('show ipv6 route: the OSPFv3 legend, the static and connected routes, and fe80::/64 on each port', /O - OSPFv3/.test(o) && /S>\* ::\/0 \[1\/0\] via 2001:db8:/.test(o) &&
+           /C>\* 2001:db8:[0-9a-f:]+\/64 is directly connected/.test(o) && /C>\* fe80::\/64 is directly connected/.test(o) && /C \* fe80::\/64/.test(o), o);
+        return after(r, 'show interfaces');
+      }).then(function (o) {
+        ok('show interfaces lists each port\'s IPv6 address under its IPv4 one', o.indexOf(c6(lan.ip, 64)) >= 0 && /::1\/128/.test(o), o);
+        return after(r, 'show configuration commands');
+      }).then(function (o) {
+        ok('the configuration has the IPv6 addresses, the route6 lines and the router advertisements', o.indexOf("address '" + c6(lan.ip, 64) + "'") >= 0 &&
+           /set protocols static route6 ::\/0 next-hop 2001:db8:/.test(o) && o.indexOf('set service router-advert interface ' + lan.name + ' prefix ' + c6(n6().lanById[lan.lan].network, 64)) >= 0, o);
+        r.run('configure');
+        return after(r, 'set protocols static route6 2001:db8:abcd:1::/64 next-hop ' + N6.format(n6().devById.R2.ifaces[0].ip + B(7)));
+      }).then(function () {
+        r.run('commit');
+        ok('set protocols static route6 and commit add the route', M.routes6('R2').some(function (x) { return x.network === N6.parse('2001:db8:abcd:1::') && x.prefix === 64; }));
+        r.run('delete protocols static route6 2001:db8:abcd:1::/64');
+        r.run('commit');
+        ok('delete protocols static route6 takes it away', !M.routes6('R2').some(function (x) { return x.network === N6.parse('2001:db8:abcd:1::'); }));
+        return after(r, 'set protocols static route6 2001:db8:abcd:1::/64 next-hop fe80::1');
+      }).then(function () {
+        return after(r, 'commit');
+      }).then(function (o) {
+        ok('a link-local next hop fails at commit, saying why', /link-local/.test(o), o);
+        return after(r, 'set interfaces ethernet eth0 address 2001:db8::1/64');
+      }).then(function (o) {
+        ok('an IPv6 interface address is refused: they are set for you', /sets the IPv6 addresses itself/.test(o), o);
+        r.run('exit discard');
+        r.dispose();
+      });
+    }).then(function () {
+      lines.push('-- the drawing, the cards and the IP Grid');
+      var gwPorts = 0;
+      nw().devices.forEach(function (dv) { if (dv.type === 'router') dv.ifaces.forEach(function () { gwPorts++; }); });
+      ok('every router port\'s label has a third line, its interface ID', d.querySelectorAll('#layer-labels .if-ip6').length === gwPorts &&
+         Array.prototype.every.call(d.querySelectorAll('#layer-labels .if-ip6'), function (e) { return /^::[0-9a-f]+$/.test(e.textContent); }), d.querySelectorAll('#layer-labels .if-ip6').length + ' of ' + gwPorts);
+      var lt = Array.prototype.map.call(d.querySelectorAll('#layer-lans .lan-info'), function (e) { return e.textContent; }).join('\n');
+      ok('each LAN\'s text has an IPv6 Network line', (lt.match(/IPv6 Network: 2001:db8:/g) || []).length === nw().lans.length, lt);
+      ok('a router\'s card has its IPv6 route table and addresses', /IPv6 route table/.test(FP.render.tipHtml(nw(), 'R2')) && /2001:db8:/.test(FP.render.tipHtml(nw(), 'R2')));
+      var pcId = nw().devices.filter(function (x) { return x.type === 'client'; })[0].id;
+      ok('a PC\'s card has its SLAAC address and its fe80:: gateway', /SLAAC/.test(FP.render.tipHtml(nw(), pcId)) && /fe80::/.test(FP.render.tipHtml(nw(), pcId)));
+      ok('the cloud\'s card says IPv6 has no NAT', /IPv6 has no NAT/.test(FP.render.tipHtml(nw(), 'NET')));
+      FP.ui.openGrid();
+      ok('the IP Grid has an IPv6 table with every LAN and the WAN', /IPv6: 2001:db8:[0-9a-f]+::\/48/.test($('grid-body').textContent) &&
+         $('grid-body').querySelectorAll('table').length === 3 && $('grid-body').querySelectorAll('table')[2].querySelectorAll('tr').length === nw().lans.length + 1);
+      FP.ui.modal('grid-modal', false);
+      ok('a LAN\'s own text can carry {cidr6}, and the builder offers it', FP.render.TEXT.FIELDS.indexOf('cidr6') >= 0 && FP.render.TEXT.FIELDS.indexOf('gateway6') >= 0);
+
+      lines.push('-- the sniffer');
+      var S = FP.sniff, a = N6.parse('2001:db8:1:1::5'), b = N6.parse('2001:4860:4860::8888');
+      var e1 = S.describe({ src: a, dst: b, ttl: 63 }, 'request', { proto: 'ICMPv6', id: 5, seq: 2 });
+      ok('an IPv6 echo is ICMPv6 with its hop limit', e1.proto === 'ICMPv6' && /Echo \(ping\) request/.test(e1.info) && /hop limit=63/.test(e1.info), JSON.stringify(e1));
+      var e2 = S.describe({ src: a, dst: b, ttl: 1 }, 'ttl', { proto: 'UDP', err: 'ttl' });
+      ok('an expired probe is Time Exceeded (hop limit exceeded in transit)', e2.proto === 'ICMPv6' && /hop limit exceeded/.test(e2.info));
+      var e3 = S.describe({ src: a, dst: b, ttl: 255 }, 'request', { proto: 'ND', type: 'Router Solicitation', mac: '52:54:00:01:02:03' });
+      ok('a Router Solicitation reads as Wireshark has it', e3.info === 'Router Solicitation from 52:54:00:01:02:03');
+      var e4 = S.describe({ src: 1, dst: 2, ttl: 64 }, 'reply', { proto: 'DNS', qid: 1, name: 'google.com', answer: b, qtype: 'AAAA' });
+      ok('an AAAA lookup says AAAA', /AAAA google\.com AAAA 2607|AAAA google\.com AAAA 2001/.test(e4.info), e4.info);
+
+      lines.push('-- the window and the menu');
+      FP.ui.openRouter('R2', 'routes');
+      ok('the Routes tab has an IPv6 Routes section with the routes', !$('route6').classList.contains('hidden') && /::\/0/.test($('route6-rows').textContent));
+      $('route6-dest').value = '2001:db8:abcd:2::/64';
+      $('route6-via').value = N6.format(n6().devById.R2.ifaces[0].ip + B(9));
+      $('route6-form').dispatchEvent(new w.Event('submit', { cancelable: true }));
+      ok('its form adds one', M.routes6('R2').some(function (x) { return x.network === N6.parse('2001:db8:abcd:2::'); }) && /Added/.test($('route6-msg').textContent));
+      var del = $('route6-rows').querySelector('[data-action="del-route6"][data-net="' + N6.parse('2001:db8:abcd:2::').toString() + '"]');
+      if (del) del.click();
+      ok('and its Delete takes it away', !!del && !M.routes6('R2').some(function (x) { return x.network === N6.parse('2001:db8:abcd:2::'); }));
+      FP.ui.openRouter('R2', 'config');
+      ok('the Configuration tab shows each port\'s IPv6 address', /2001:db8:/.test($('config-ifaces').textContent));
+      FP.ui.closeRouter();
+      ok('the badge says + Dual Stack and the menu shows IPv6 Dual', /\+ Dual Stack/.test($('level-badge').textContent) && d.querySelector('#menu [data-role="v6-state"]').textContent === 'Dual');
+      var seed = M.info().seed;
+      $('menu-btn').click();
+      d.querySelector('#menu [data-action="cycle-v6"]').click();
+      ok('IPv6 from Dual goes to Off, which switches to the same level and seed without IPv6', !M.v6Mode() && !nw().v6 && M.info().seed === seed && M.base().level === 4 && (M.base().opts & 4) === 0, M.code());
+      ok('and the drawing has no IPv6 line', !d.querySelector('#layer-labels .if-ip6') && !/IPv6 Network/.test(d.getElementById('layer-lans').textContent));
+      var pt = term(nw().devices.filter(function (x) { return x.type === 'client'; })[0].id);
+      return after(pt, 'ping -6 -c 1 2001:4860:4860::8888').then(function (o) {
+        ok('there, ping -6 says IPv6 is off', /IPv6 is off in this network/.test(o), o);
+        pt.dispose();
+        $('menu-btn').click();
+        d.querySelector('#menu [data-action="cycle-v6"]').click();
+        ok('Off goes to On, IPv6 only, at the same level and seed', M.v6Only() && M.info().seed === SEED && M.base().level === 4 && M.base().opts === 12, M.code());
+        return ipv6Only();
+      }).then(function () {
+        $('menu-btn').click();
+        d.querySelector('#menu [data-action="cycle-v6"]').click();
+        ok('and On to Dual, back to the dual stack code, the work kept', M.v6Mode() && !M.v6Only() && M.code() === CODE && allOk(6), M.code());
+        ok('no script errors in the page', errors.length === 0, errors.join(' | '));
+        finish();
+      });
+
+      // V2: IPv6 On, an IPv6 only network.
+      function ipv6Only() {
+        var U = FP.ui;
+        lines.push('-- IPv6 only (V2)');
+        var nwk = nw(), pc = nwk.devices.filter(function (x) { return x.type === 'client'; })[0];
+        ok('the codes: 12 is IPv6 only; 8 alone, and 8 with Grid or OSPF, are refused', !C.decode(M.code()).error &&
+           !!C.decode(C.encode({ level: 4, opts: 8, seed: SEED })).error && !!C.decode(C.encode({ level: 4, opts: 13, seed: SEED })).error &&
+           !!C.decode(C.encode({ level: 4, opts: 14, seed: SEED })).error);
+        ok('the network is its IPv6 face: family 6, no second face, every address IPv6', nwk.family === 6 && !nwk.v6 &&
+           nwk.devices.every(function (x) { return x.ifaces.every(function (f) { return typeof f.ip === 'bigint'; }); }));
+        ok('the badge says + IPv6 Only, the menu IPv6 On, and Grid and OSPF are greyed out', /\+ IPv6 Only/.test($('level-badge').textContent) &&
+           d.querySelector('#menu [data-role="v6-state"]').textContent === 'On' && d.querySelector('#menu [data-action="toggle-grid"]').disabled &&
+           d.querySelector('#menu [data-action="toggle-ospf"]').disabled);
+        ok('the paths are IPv6 alone, to 2001:4860:4860::8888, and an IPv4 route is refused', E.goals(nwk).every(function (g) { return g.family === 6 && !/\(IPv6\)/.test(g.label); }) &&
+           E.goals(nwk).some(function (g) { return /2001:4860:4860::8888/.test(g.label); }) && /IPv6 only/.test(M.addRoute('R1', '10.0.0.0/8', '1.1.1.1').error || ''));
+        ok('every router and PC asks the IPv6 DNS server', nwk.devices.filter(function (x) { return x.type !== 'cloud'; }).every(function (x) { return x.dns === E.HOSTS[0].ip6; }));
+        ok('a port label\'s second line is its interface ID, and there is no third', Array.prototype.every.call(d.querySelectorAll('#layer-labels .if-ip'), function (e) { return /^::[0-9a-f]+$/.test(e.textContent); }) &&
+           !d.querySelector('#layer-labels .if-ip6'));
+        var lt = d.getElementById('layer-lans').textContent;
+        ok('a LAN box gives its IPv6 network and gateway, and no IPv4', /IPv6 Network: 2001:db8:/.test(lt) && /Gateway: 2001:db8:/.test(lt) && !/Network Number|Usable/.test(lt));
+        U.openGrid();
+        ok('the IP Grid is its IPv6 table alone', $('grid-body').querySelectorAll('table').length === 1 && /IPv6 Network #/.test($('grid-body').textContent));
+        U.modal('grid-modal', false);
+        U.openRouter('R2', 'routes');
+        ok('the Routes tab has the IPv6 routes alone', $('route4').classList.contains('hidden') && !$('route6').classList.contains('hidden'));
+        U.openRouter('R2', 'config');
+        ok('the Configuration tab lists the IPv6 addresses, with no fields to edit', !$('config-ifaces').querySelector('input') && /2001:db8:/.test($('config-ifaces').textContent) &&
+           w.getComputedStyle(d.querySelector('#config-form .config-row')).display === 'none');
+        U.closeRouter();
+        var bad = solve6();
+        ok('the answer\'s IPv6 routes make every path work', bad.length === 0 && allOk(6), bad.join('; ') + ' ' + failing(6));
+        var t = term(pc.id), r = term('R2');
+        return after(t, 'ip a').then(function (o) {
+          ok('ip a has no inet line on eth0, only inet6', !/inet \d+\.\d+\.\d+\.\d+\/\d+ brd/.test(o) && /inet6 2001:db8:/.test(o), o);
+          return after(t, 'ping -c 1 google.com');
+        }).then(function (o) {
+          ok('a plain ping to a name goes over IPv6, its lookup too', /PING google\.com \(2607:f8b0:/.test(o) && /64 bytes from 2607:f8b0:/.test(o), o);
+          return after(t, 'nslookup google.com');
+        }).then(function (o) {
+          ok('nslookup asks the IPv6 server and answers AAAA', /Server:\s+2001:4860:4860::8888/.test(o) && /Address: 2607:f8b0:/.test(o) && !/142\.250/.test(o), o);
+          return after(r, 'show ip route');
+        }).then(function (o) {
+          ok('show ip route has nothing under its legend', !/^[CSO][> ]/m.test(o), o);
+          return after(r, 'show configuration commands');
+        }).then(function (o) {
+          ok('the configuration has IPv6 addresses, route6 lines and an IPv6 name server, no IPv4', /route6 ::\/0 next-hop 2001:db8:/.test(o) && /name-server '2001:4860:4860::8888'/.test(o) &&
+             !/static route \d/.test(o) && !/address '\d+\.\d+/.test(o), o);
+          r.run('configure');
+          return after(r, 'set protocols static route 10.0.0.0/8 next-hop 1.1.1.1');
+        }).then(function (o) {
+          ok('an IPv4 route is refused in configuration mode', /IPv6 only/.test(o), o);
+          return after(r, 'show interfaces');
+        }).then(function () {
+          r.run('exit discard');
+          return after(r, 'show interfaces');
+        }).then(function (o) {
+          ok('show interfaces keeps its columns apart with IPv6 addresses', /\/64\s+u\/u/.test(o) && !/\/64u\/u/.test(o), o);
+          t.dispose(); r.dispose();
+        });
+      }
+    }).catch(function (e) { finish(e); });
+  });
+})();
+</script>
+</body></html>

@@ -1,0 +1,141 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>G2 generated networks</title></head>
+<body>
+<pre id="out">running...</pre>
+<script src="../src/rng.js"></script>
+<script src="../src/net.js"></script>
+<script src="../src/scenarios.js"></script>
+<script src="../src/levels.js"></script>
+<script src="../src/codes.js"></script>
+<script src="../src/gen.js"></script>
+<script src="../src/engine.js"></script>
+<script src="../src/model.js"></script>
+<script>
+// G2 and S4: generated networks. Each code grows the same shape every
+// time; the sizes keep to their router counts and draw every combination;
+// boxes, icons and wires keep the hand-drawn levels' geometry; branches give
+// the router above them two next hops; and every network, plain or Grid,
+// routes once its answer is in.
+window.addEventListener('DOMContentLoaded', function () {
+  var lines = [], pass = 0, fail = 0;
+  function ok(label, cond, detail) {
+    if (cond) { pass++; lines.push('PASS ' + label); }
+    else { fail++; lines.push('FAIL ' + label + (detail ? ' :: ' + detail : '')); }
+  }
+  function done() {
+    localStorage.removeItem(FP.model.KEY);
+    document.getElementById('out').textContent = lines.join('\n') + '\n\n' +
+      (fail === 0 ? 'ALL ' + pass + ' PASS' : fail + ' FAILED, ' + pass + ' passed');
+    document.title = (fail === 0 ? 'PASS ' : 'FAIL ') + (fail === 0 ? pass : fail);
+  }
+  var FP = window.FlightPath, net = FP.net, fmt = net.formatAddr, M = FP.model, C = FP.codes;
+  function cidr(n, p) { return fmt(n) + '/' + p; }
+  function build(level, seed, opts) { return FP.gen.build(C.decode(C.encode({ level: level, opts: opts || 0, seed: seed }))); }
+  function routers(b) { return b.devices.filter(function (d) { return d.type === 'router'; }); }
+  function area(a, c) {
+    var w = Math.min(a[0] + a[2], c[0] + c[2]) - Math.max(a[0], c[0]), h = Math.min(a[1] + a[3], c[1] + c[3]) - Math.max(a[1], c[1]);
+    return w > 0 && h > 0 ? w * h : 0;
+  }
+  function inside(box, x, y) { return x > box[0] && x < box[0] + box[2] && y > box[1] && y < box[1] + box[3]; }
+  function allOk() { return FP.engine.goals(M.effective()).every(function (g) { return g.ok; }); }
+  function applyAnswer() {
+    var sol = FP.gen.solution(M.effective());
+    Object.keys(sol).forEach(function (rid) { sol[rid].forEach(function (r) { M.addRoute(rid, cidr(r.network, r.prefix), fmt(r.via)); }); });
+  }
+
+  try {
+    localStorage.removeItem(M.KEY);
+    var SIZES = { 8: [2, 2], 15: [3, 3], 6: [4, 5], 7: [6, 7] };
+    lines.push('-- the levels');
+    ok('levels 8, 15, 6 and 7 are the generated sizes, after the drawn levels, with Simple (8) listed first (Small left 5 for L5, A4)',
+       [15, 6, 7, 8].every(function (n) { return FP.levels.get(n).generated; }) && !FP.levels.get(5).generated &&
+       [1, 2, 3, 4].every(function (n) { return !FP.levels.get(n).generated; }) && FP.levels.max >= 8 &&
+       FP.levels.list.filter(function (l) { return l.generated; }).map(function (l) { return l.name; }).join() === 'Simple,Small,Medium,Large');
+    ok('a generated level\'s code reads like any other: FP1-F..., FPO-60', C.decode(C.encode({ level: 15, opts: 0, seed: 1 })).level === 15 && C.decode('FPO-61').opts === 1);
+
+    [8, 15, 6, 7].forEach(function (lv) {
+      var def = FP.levels.get(lv), combos = {}, bad = [], geo = [], two = 0, branches = 0;
+      lines.push('-- ' + def.short);
+      for (var s = 0; s < 60; s++) {
+        var b = build(lv, 5000 + s * 37), b2 = build(lv, 5000 + s * 37);
+        if (JSON.stringify(b) !== JSON.stringify(b2)) bad.push(b.code + ' differs on a rebuild');
+        var rs = routers(b), n = rs.length;
+        if (n < SIZES[lv][0] || n > SIZES[lv][1]) bad.push(b.code + ' has ' + n + ' routers');
+        var chain = rs.filter(function (r) { return r.x === 400; }).length, br = n - chain;
+        combos[chain + '+' + br] = true;
+        branches += br;
+        // Every router has an uplink called eth0, distinct port names, and serves a LAN (the edge router may not).
+        rs.forEach(function (r) {
+          var names = r.ifaces.map(function (f) { return f.name; });
+          if (names[0] !== 'eth0' || names.length !== names.filter(function (x, i) { return names.indexOf(x) === i; }).length) bad.push(b.code + ' ' + r.id + ' ports ' + names);
+          var serves = r.ifaces.some(function (f) { return f.role === 'gw'; });
+          if (r.id !== 'R1' && !serves) bad.push(b.code + ' ' + r.id + ' serves nothing');
+        });
+        var pcs = b.devices.filter(function (d) { return d.type === 'client'; });
+        if (pcs.length < (def.minPcs || 2)) bad.push(b.code + ' has ' + pcs.length + ' PCs');
+        // Geometry: boxes overlap at most at the hand-drawn levels' corner seams; every PC sits in its LAN's box.
+        for (var i = 0; i < b.lans.length; i++) for (var j = i + 1; j < b.lans.length; j++) {
+          var ar = area(b.lans[i].box, b.lans[j].box);
+          if (ar > 400) geo.push(b.code + ' ' + b.lans[i].id + '/' + b.lans[j].id + ' overlap ' + ar);
+        }
+        var byLan = {};
+        b.lans.forEach(function (l) { byLan[l.id] = l; });
+        pcs.forEach(function (p) { if (!inside(byLan[p.ifaces[0].lan].box, p.x, p.y)) geo.push(b.code + ' ' + p.id + ' outside ' + p.ifaces[0].lan); });
+        // A branch gives the router above it a second next hop when the chain also goes on below it.
+        var sol = FP.gen.solution(b);
+        Object.keys(sol).forEach(function (rid) {
+          var vias = {};
+          sol[rid].forEach(function (r) { vias[r.via] = true; });
+          if (Object.keys(vias).length > 1) two++;
+        });
+      }
+      ok('60 networks, each the same on a rebuild, ' + SIZES[lv].join(' to ') + ' routers, ports named and every LAN served', bad.length === 0, bad.slice(0, 4).join(' | '));
+      ok('every shape the size allows appears (' + def.combos.map(function (c) { return c.join('+'); }).join(', ') + ')',
+         def.combos.every(function (c) { return combos[c[0] + '+' + c[1]]; }), Object.keys(combos).join(', '));
+      ok('the boxes keep the levels\' geometry and every PC sits in its LAN', geo.length === 0, geo.slice(0, 4).join(' | '));
+      if (lv === 8) ok('Simple never branches, like L1 Basic', branches === 0);
+      else ok('branches appear, and some router has two next hops', branches > 0 && two > 0, branches + ' branches, ' + two + ' routers with two next hops');
+    });
+
+    lines.push('-- routing');
+    var bad = [];
+    [8, 15, 6, 7].forEach(function (lv) {
+      for (var s = 0; s < 12; s++) {
+        M.load(C.decode(C.encode({ level: lv, opts: 0, seed: 9100 + s })));
+        var before = allOk();
+        applyAnswer();
+        if (before || !allOk()) bad.push(M.code() + (before ? ' worked before' : ' fails after'));
+        M.resetAll();
+      }
+    });
+    ok('48 generated networks fail before their answer and every path works after it', bad.length === 0, bad.slice(0, 4).join(' | '));
+
+    bad = [];
+    [15, 6, 7].forEach(function (lv) {
+      for (var s = 0; s < 6; s++) {
+        M.load(C.decode(C.encode({ level: lv, opts: 1, seed: 9200 + s })));
+        var plan = FP.gen.build(M.info());
+        plan.lans.forEach(function (l) {
+          if (l.kind === 'wan') return;
+          var gw = null;
+          plan.devices.forEach(function (dv) { dv.ifaces.forEach(function (f) { if (f.lan === l.id && f.role === 'gw') gw = f.ip; }); });
+          M.setGrid(l.id, 'net', cidr(l.network, l.prefix));
+          M.setGrid(l.id, 'gw', fmt(gw));
+        });
+        if (!M.gridRows().every(function (r) { return r.done; })) bad.push(M.code() + ' grid not done');
+        applyAnswer();
+        if (!allOk()) bad.push(M.code() + ' fails after');
+        M.resetAll();
+      }
+    });
+    ok('Grid works on generated networks: 18 grids planned and routed', bad.length === 0, bad.slice(0, 4).join(' | '));
+
+    lines.push('-- nothing else moved');
+    var old = FP.gen.build(C.decode('FP1-10UNM2IJ')), ids = {};
+    old.lans.forEach(function (l) { ids[l.id] = cidr(l.network, l.prefix); });
+    ok('an L1 code from before G2 builds the same network', ids.LAN3 === '10.8.175.0/26' && ids.LAN4 === '10.8.175.64/28' && ids.WAN === '181.177.7.0/25', JSON.stringify(ids));
+  } catch (e) { fail++; lines.push('THREW ' + (e && e.stack || e)); }
+  done();
+});
+</script>
+</body></html>

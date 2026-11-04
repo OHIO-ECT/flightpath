@@ -1,0 +1,175 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>F2 the routing engine</title>
+<style>body { font-family: Consolas, monospace; padding: 16px; } pre { white-space: pre-wrap; }</style>
+</head>
+<body>
+<h2>F2: the routing engine</h2>
+<p>Forwarding hop by hop with longest-prefix match, replies that must find their own way back,
+NAT at the edge router, the errors routers send (Net Unreachable, Host Unreachable, Time to
+live exceeded), traceroute, and DNS through 8.8.8.8. A fresh network only half works; the
+plain answer, or a summarized one, makes every path work.</p>
+<pre id="out">running...</pre>
+<script>window.__skipAppInit = true;</script>
+<script src="../src/rng.js"></script>
+<script src="../src/net.js"></script>
+<script src="../src/scenarios.js"></script>
+<script src="../src/levels.js"></script>
+<script src="../src/codes.js"></script>
+<script src="../src/gen.js"></script>
+<script src="../src/engine.js"></script>
+<script src="../src/model.js"></script>
+<script>
+window.addEventListener('DOMContentLoaded', function () {
+  var lines = [], pass = 0, fail = 0;
+  function ok(label, cond, detail) {
+    if (cond) { pass++; lines.push('PASS ' + label); }
+    else { fail++; lines.push('FAIL ' + label + (detail ? ' :: ' + detail : '')); }
+  }
+  var FP = window.FlightPath, net = FP.net, codes = FP.codes, gen = FP.gen, eng = FP.engine, model = FP.model;
+  var fmt = net.formatAddr, A = net.parseAddr;
+  function load(level, seed) { model.load(codes.decode(codes.encode({ level: level, opts: 0, seed: seed }))); return model.effective(); }
+  function applySolution() {
+    var sol = gen.solution(model.base());
+    Object.keys(sol).forEach(function (rid) {
+      sol[rid].forEach(function (r) { model.addRoute(rid, fmt(r.network) + '/' + r.prefix, fmt(r.via)); });
+    });
+  }
+  function dev(nw, id) { return nw.devById[id]; }
+  function ipOf(nw, id, ifname) { var d = dev(nw, id); for (var i = 0; i < d.ifaces.length; i++) if (d.ifaces[i].name === (ifname || d.ifaces[0].name)) return d.ifaces[i].ip; }
+  function goalsOk(nw) { return eng.goals(nw).every(function (g) { return g.ok; }); }
+  function failing(nw) { return eng.goals(nw).filter(function (g) { return !g.ok; }).map(function (g) { return g.label + ' ' + g.status; }).join(', '); }
+  var G8 = A('8.8.8.8');
+
+  try {
+    lines.push('-- before and after the answer, every level');
+    FP.levels.list.forEach(function (lv) {
+      var bad = [];
+      for (var s = 0; s < 25; s++) {
+        var nw = load(lv.id, 777 + s * 31);
+        if (goalsOk(nw)) bad.push(model.code() + ' already works with no routes');
+        applySolution();
+        nw = model.effective();
+        if (!goalsOk(nw)) bad.push(model.code() + ': ' + failing(nw));
+      }
+      ok('L' + lv.id + ': 25 networks fail before the answer and every path works after it', !bad.length, bad.slice(0, 3).join(' | '));
+    });
+
+    lines.push('-- the BASIC network');
+    var nw = load(1, 42);
+    var pc3 = ipOf(nw, 'PC3'), r1e1 = ipOf(nw, 'R1', 'eth1'), r2e0 = ipOf(nw, 'R2', 'eth0'), r2e5 = ipOf(nw, 'R2', 'eth5');
+    var p = eng.ping(nw, 'PC3', G8);
+    ok('PC3 to 8.8.8.8 before R1 knows LAN3: the request gets out, the reply is lost', p.status === 'timeout' && p.fwd.length === 3, p.status + ' fwd ' + p.fwd.length);
+    ok('the request is NATed on the way out (only the R1 to Internet leg is translated)',
+       p.fwd.map(function (h) { return h.nat ? 'T' : '-'; }).join('') === '--T');
+    ok('the reply comes back translated, is turned back into PC3 at R1, and R1 sends it up the default route',
+       p.rev.length >= 2 && p.rev[0].from === 'NET' && p.rev[0].to === 'R1' && p.rev[0].nat && p.rev[1].to === 'NET', JSON.stringify(p.rev));
+    ok('R2 pings 8.8.8.8 with no student routes at all (R1 knows R2\'s LAN)', eng.ping(nw, 'R2', G8).status === 'reply');
+    ok('R1 pings 8.8.8.8 from its WAN address', eng.ping(nw, 'R1', G8).status === 'reply' && eng.sourceFor(nw, 'R1', G8) === ipOf(nw, 'R1', 'eth0'));
+    ok('PC3 reaches its own gateway', eng.ping(nw, 'PC3', r2e5).status === 'reply');
+    ok('PC3 to R1 eth1: R1 answers but its reply goes the wrong way', eng.ping(nw, 'PC3', r1e1).status === 'timeout');
+    var tr = eng.trace(nw, 'PC3', G8);
+    ok('traceroute before the route: R2 answers, then three silent hops and it stops',
+       tr.hops.length === 4 && tr.hops[0].ok && tr.hops[0].ip === r2e5 && !tr.hops[1].ok && tr.status === 'silent',
+       JSON.stringify(tr.hops.map(function (h) { return h.ip === null ? '*' : fmt(h.ip); })));
+    var dns = eng.resolve(nw, 'PC3', 'google.com');
+    ok('names do not resolve while 8.8.8.8 is out of reach', dns.error === 'unreachable');
+
+    var r = model.addRoute('R1', fmt(nw.lanById.LAN3.network) + '/' + nw.lanById.LAN3.prefix, fmt(r2e0));
+    nw = model.effective();
+    ok('one route on R1 (LAN3 via R2) and everything works', r.ok && !r.warn && goalsOk(nw), failing(nw));
+    p = eng.ping(nw, 'PC3', G8);
+    ok('the ping replies with a TTL that counts the hops (120 less the routers on the way back)', p.status === 'reply' && p.ttl === 120 - 2, 'ttl ' + p.ttl);
+    tr = eng.trace(nw, 'PC3', G8);
+    var hopIps = tr.hops.map(function (h) { return h.ip === null ? '*' : fmt(h.ip); });
+    var isp = ipOf(nw, 'NET');
+    ok('traceroute: R2, R1, the ISP, two core hops, then 8.8.8.8',
+       tr.status === 'done' && hopIps.join(' ') === [fmt(r2e5), fmt(r1e1), fmt(isp), fmt(eng.TAIL[0]), fmt(eng.TAIL[1]), '8.8.8.8'].join(' '), hopIps.join(' '));
+    dns = eng.resolve(nw, 'PC3', 'google.com');
+    ok('google.com resolves through 8.8.8.8', dns.ip === A('142.250.191.46'));
+    ok('an unknown name is unknown', eng.resolve(nw, 'PC3', 'nosuch.example').error === 'unknown');
+    ok('an address resolves to itself', eng.resolve(nw, 'PC3', '9.9.9.9').ip === A('9.9.9.9'));
+    ok('an Internet address nobody answers times out', eng.ping(nw, 'PC3', A('4.2.2.99')).status === 'timeout');
+
+    lines.push('-- route checks');
+    var tbl = eng.table(nw, 'R1');
+    ok('R1\'s table: two connected networks and two static routes, the default first',
+       tbl.filter(function (x) { return x.type === 'C'; }).length === 2 && tbl.filter(function (x) { return x.type === 'S'; }).length === 2 &&
+       tbl[0].network === 0 && tbl[0].prefix === 0);
+    var bad = model.addRoute('R1', fmt(nw.lanById.LAN3.network + 5) + '/' + nw.lanById.LAN3.prefix, fmt(r2e0));
+    ok('a destination that is not a network number is refused, naming the right one', !!bad.error && bad.error.indexOf(fmt(nw.lanById.LAN3.network) + '/') >= 0, bad.error);
+    var dup = model.addRoute('R1', fmt(nw.lanById.LAN3.network) + '/' + nw.lanById.LAN3.prefix, '1.2.3.4');
+    ok('a second route to the same network is refused', !!dup.error);
+    var far = model.addRoute('R2', '198.51.100.0/24', '192.0.2.1');
+    ok('a next hop off every connected network is added but inactive', far.ok && /inactive/.test(far.warn || ''), far.warn);
+    model.removeRoute('R2', A('198.51.100.0'), 24, A('192.0.2.1'));
+
+    lines.push('-- the errors routers send');
+    nw = load(1, 42);
+    applySolution();
+    model.setGateway('R2', '');
+    nw = model.effective();
+    p = eng.ping(nw, 'PC3', G8);
+    ok('R2 with no default route: Destination Net Unreachable from R2\'s LAN3 address', p.status === 'net-unreach' && p.from === r2e5, p.status + ' ' + (p.from && fmt(p.from)));
+    model.setGateway('R2', fmt(r2e0));
+    nw = model.effective();
+    p = eng.ping(nw, 'PC3', G8);
+    ok('R2\'s gateway set to its own address is inactive: Net Unreachable again', p.status === 'net-unreach' &&
+       eng.table(nw, 'R2').some(function (x) { return x.type === 'S' && !x.active && /own address/.test(x.reason); }), p.status);
+    // A network whose interconnect has a spare address nobody uses.
+    var hs = 42;
+    do { nw = load(1, ++hs); } while (nw.lanById.LAN4.prefix > 29);
+    applySolution();
+    var spare = ipOf(nw, 'R1', 'eth1') - 1, h5 = ipOf(nw, 'R2', 'eth5');
+    model.setGateway('R2', fmt(spare));
+    nw = model.effective();
+    p = eng.ping(nw, 'PC3', G8);
+    ok('R2 pointing at an address nobody has (' + fmt(spare) + ' on a /' + nw.lanById.LAN4.prefix + '): Destination Host Unreachable',
+       p.status === 'host-unreach' && p.from === h5, p.status);
+    nw = load(1, 42);
+    applySolution();
+    nw = model.effective();
+    model.setGateway('R2', fmt(r1e1));
+    model.addRoute('R2', '203.0.113.0/24', fmt(r1e1));
+    model.addRoute('R1', '203.0.113.0/24', fmt(r2e0));
+    nw = model.effective();
+    p = eng.ping(nw, 'PC3', A('203.0.113.5'));
+    ok('R1 and R2 pointing at each other: Time to live exceeded', p.status === 'ttl', p.status);
+    tr = eng.trace(nw, 'PC3', A('203.0.113.5'));
+    ok('and traceroute shows the two of them taking turns', tr.hops.length >= 4 && fmt(tr.hops[1].ip) === fmt(r1e1) && fmt(tr.hops[2].ip) === fmt(r2e0) && fmt(tr.hops[3].ip) === fmt(r1e1),
+       tr.hops.slice(0, 5).map(function (h) { return h.ip === null ? '*' : fmt(h.ip); }).join(' '));
+    model.setIface('R2', 'eth5', '');
+    nw = model.effective();
+    ok('with R2\'s LAN3 address cleared, PC3 has no address and cannot send', ipOf(nw, 'PC3') === null && eng.ping(nw, 'PC3', G8).status === 'no-route');
+    model.resetAll();
+
+    lines.push('-- summarizing');
+    var sumOk = [];
+    for (var s = 0; s < 15; s++) {
+      nw = load(4, 4100 + s);
+      var b = model.base().block;
+      model.addRoute('R1', fmt(b.network) + '/' + b.prefix, fmt(ipOf(nw, 'R2', 'eth0')));
+      var r2r3 = nw.lanById.LAN6;
+      model.addRoute('R2', fmt(r2r3.network) + '/' + r2r3.prefix, fmt(ipOf(nw, 'R3', 'eth0')));
+      nw = model.effective();
+      if (!goalsOk(nw)) sumOk.push(model.code() + ': ' + failing(nw));
+    }
+    ok('L4 with R1 routing the whole block to R2 in one route: every path works (15 networks)', !sumOk.length, sumOk.slice(0, 2).join(' | '));
+    nw = load(4, 4100);
+    var lan6 = nw.lanById.LAN6;
+    applySolution();
+    model.removeRoute('R2', lan6.network, lan6.prefix, ipOf(nw, 'R3', 'eth0'));
+    nw = model.effective();
+    var gl = eng.goals(nw);
+    var pc6Bad = gl.filter(function (g) { return !g.ok; }).every(function (g) { return g.label.indexOf('PC6') >= 0; });
+    ok('L4 without R2\'s route to LAN6: only the PC6 paths fail', pc6Bad && gl.some(function (g) { return !g.ok; }), failing(nw));
+    model.resetAll();
+    localStorage.removeItem(model.KEY);
+  } catch (e) {
+    fail++; lines.push('THREW ' + (e && e.stack || e));
+  }
+  document.getElementById('out').textContent = lines.join('\n') + '\n\n' +
+    (fail === 0 ? 'ALL ' + pass + ' PASS' : fail + ' FAILED, ' + pass + ' passed');
+  document.title = (fail === 0 ? 'PASS ' : 'FAIL ') + (fail === 0 ? pass : fail);
+});
+</script>
+</body></html>

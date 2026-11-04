@@ -1,0 +1,270 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>O1 OSPF</title>
+<style>iframe { width: 1280px; height: 900px; border: 1px solid #ccc; }</style></head>
+<body>
+<pre id="out">running...</pre>
+<iframe id="app" title="application under test"></iframe>
+<script src="../src/rng.js"></script>
+<script src="../src/net.js"></script>
+<script src="../src/scenarios.js"></script>
+<script src="../src/levels.js"></script>
+<script src="../src/codes.js"></script>
+<script>
+// O1: the OSPF option. What an OSPF network starts with, adjacencies and
+// what breaks them (area, passive, subnet), learned routes and their
+// metrics, the default route originated at the edge, a static outranking
+// OSPF, the VyOS commands and FRR's displays, an OSPF answer routing every
+// level (generated, Grid), saving, and the router window. Over http, as f4.
+(function () {
+  var lines = [], pass = 0, fail = 0, errors = [];
+  function ok(label, cond, detail) {
+    if (cond) { pass++; lines.push('PASS ' + label); }
+    else { fail++; lines.push('FAIL ' + label + (detail ? ' :: ' + detail : '')); }
+  }
+  var KEYS = ['flightpath.welcome', 'flightpath.progress', 'flightpath.theme'];
+  function clean() { KEYS.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* storage off */ } }); }
+  function finish(err) {
+    if (err) { fail++; lines.push('FAIL threw :: ' + (err.stack || err)); }
+    clean();
+    document.getElementById('out').textContent =
+      lines.join('\n') + '\n\n' + (fail === 0 ? 'ALL ' + pass + ' PASS' : (fail + ' FAILED, ' + pass + ' passed'));
+    document.title = fail === 0 ? 'PASS ' + pass : 'FAIL ' + fail;
+  }
+  if (!/^https?:$/.test(location.protocol)) { lines.push('FAIL this harness needs http; run testing/sweep.py'); fail++; finish(); return; }
+  clean();
+  localStorage.setItem('flightpath.welcome', '1');
+  var C = window.FlightPath.codes;
+  var CODE = C.encode({ level: 3, opts: 2, seed: 8642 });
+  var frame = document.getElementById('app');
+  function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function waitReady(cb, tries) {
+    var w = frame.contentWindow, d = frame.contentDocument;
+    if (w && w.FlightPath && w.FlightPath.model && w.FlightPath.model.base() && d.querySelector('#layer-devices g.dev')) return cb(w, d);
+    if ((tries || 0) > 100) return finish(new Error('the page never finished booting'));
+    setTimeout(function () { waitReady(cb, (tries || 0) + 1); }, 50);
+  }
+  frame.addEventListener('load', function () { frame.contentWindow.addEventListener('error', function (e) { errors.push(e.message); }); });
+  frame.src = '../index.html#' + CODE;
+
+  waitReady(function (w, d) {
+    var FP = w.FlightPath, M = FP.model, E = FP.engine, N = FP.net, fmt = N.formatAddr, $ = function (id) { return d.getElementById(id); };
+    function cidr(n, p) { return fmt(n) + '/' + p; }
+    function nw() { return M.effective(); }
+    function ifc(dev, name) { var o = null; nw().devById[dev].ifaces.forEach(function (f) { if (f.name === name) o = f; }); return o; }
+    function netOf(f) { return cidr(N.align(f.ip, f.prefix), f.prefix); }
+    function lanIf(dev, lan) { var o = null; nw().devById[dev].ifaces.forEach(function (f) { if (f.lan === lan) o = f; }); return o; }
+    function goals() { return E.goals(nw()); }
+    function allOk() { return goals().every(function (g) { return g.ok; }); }
+    function failing() { return goals().filter(function (g) { return !g.ok; }).map(function (g) { return g.label + ' ' + g.status; }).join(', '); }
+    function ospfAll(origin) {
+      nw().devices.forEach(function (dv) {
+        if (dv.type !== 'router') return;
+        dv.ifaces.forEach(function (f) { if (f.role !== 'wan' && f.ip !== null) M.ospfNet(dv.id, '0', netOf(f), true); });
+        if (dv.edge && origin) M.ospfOriginate(dv.id, 'on');
+      });
+    }
+    function route(dev, network, prefix, type) {
+      return E.table(nw(), dev).filter(function (r) { return r.network === network && r.prefix === prefix && (!type || r.type === type); })[0];
+    }
+    function text(lines) { return lines.map(function (l) { return l.text; }).join('\n'); }
+    var lan2, lan3, t4;
+
+    Promise.resolve().then(function () {
+      lines.push('-- the code');
+      ok('the OSPF bit is 2 and combines with Grid', C.OPT_OSPF === 2 && C.decode('FPO-32').opts === 2 && C.decode(C.encode({ level: 2, opts: 3, seed: 5 })).opts === 3 &&
+         !!C.decode('FPO-38').error);
+
+      lines.push('-- a fresh OSPF network');
+      ok('it is an OSPF network, badged so', M.ospfMode() && / \+ OSPF$/.test($('level-badge').textContent));
+      ok('a banner says what to do', /This is an OSPF network/.test($('banner').textContent));
+      var r1 = nw().devById.R1, r2 = nw().devById.R2;
+      ok('only the edge router has a route: its default to the ISP', r1.routes.length === 1 && r1.routes[0].prefix === 0 && r2.routes.length === 0);
+      lan2 = nw().lanById.LAN2; lan3 = nw().lanById.LAN3; t4 = nw().lanById.LAN4;
+      var g = goals();
+      ok('the paths R2 cannot route fail; the ones needing no routes work', !allOk() && g.some(function (x) { return x.ok; }), failing());
+
+      lines.push('-- turning OSPF on');
+      ospfAll(false);
+      var st = E.ospf(nw());
+      ok('R1 and R2 become neighbours over the interconnect', st.nbrs.R1.length === 1 && st.nbrs.R1[0].dev === 'R2' && st.nbrs.R2[0].dev === 'R1');
+      ok('every path between PCs works', goals().filter(function (x) { return x.to !== 'NET'; }).every(function (x) { return x.ok; }), failing());
+      var o = route('R1', lan3.network, lan3.prefix, 'O');
+      ok('R1 learns R2\'s LANs: O, metric 20, via R2 on the interconnect', o && o.selected && o.metric === 20 && o.via === lanIf('R2', 'LAN4').ip, JSON.stringify(o));
+      ok('but the inner PCs cannot reach 8.8.8.8 until the edge router shares its default', goals().filter(function (x) { return x.to === 'NET'; }).some(function (x) { return !x.ok; }));
+      M.ospfOriginate('R1', 'on');
+      var od = route('R2', 0, 0, 'O');
+      ok('with default-information originate, R2 learns 0.0.0.0/0 as an external, metric 1', od && od.ext && od.metric === 1 && od.via === lanIf('R1', 'LAN4').ip, JSON.stringify(od));
+      ok('and every path works', allOk(), failing());
+
+      lines.push('-- FRR\'s displays');
+      var t = text(FP.show.ipRoute(nw(), 'R2'));
+      ok('show ip route lists the learned default as O>*', /O>\* 0\.0\.0\.0\/0 \[110\/1\] via /.test(t), t);
+      t = text(FP.show.ospfNeighbor(nw(), 'R1'));
+      ok('show ip ospf neighbor shows R2 Full on eth1', t.indexOf(fmt(st.rid.R2)) >= 0 && /Full\/(DR|Backup)/.test(t) && /eth1:/.test(t), t);
+      t = text(FP.show.ospfRoute(nw(), 'R1'));
+      ok('show ip ospf route has the attached and learned networks', /directly attached to eth1/.test(t) && t.indexOf(cidr(lan3.network, lan3.prefix)) >= 0 && /\[20\]/.test(t), t);
+      t = text(FP.show.ospfRoute(nw(), 'R2'));
+      ok('and the external default with its E2 metric', /N E2 0\.0\.0\.0\/0\s+\[10\/1\]/.test(t), t);
+      t = text(FP.show.config(nw(), 'R1'));
+      ok('show configuration commands lists the OSPF lines before static', /set protocols ospf area 0 network /.test(t) && /set protocols ospf default-information originate/.test(t) &&
+         t.indexOf('protocols ospf') < t.indexOf('protocols static'), t);
+
+      lines.push('-- what breaks it');
+      M.ospfNet('R2', '0', netOf(lanIf('R2', 'LAN4')), false);
+      M.ospfNet('R2', '1', netOf(lanIf('R2', 'LAN4')), true);
+      ok('an interconnect in area 1 on one end and 0 on the other: no neighbours, no routes', E.ospf(nw()).nbrs.R1.length === 0 && !route('R1', lan3.network, lan3.prefix, 'O') && !allOk());
+      M.ospfNet('R2', '1', netOf(lanIf('R2', 'LAN4')), false);
+      M.ospfNet('R2', '0', netOf(lanIf('R2', 'LAN4')), true);
+      ok('back in area 0, back together', allOk(), failing());
+      M.ospfPassive('R1', lanIf('R1', 'LAN4').name, true);
+      ok('passive on the interconnect: no neighbours', E.ospf(nw()).nbrs.R1.length === 0 && !allOk());
+      M.ospfPassive('R1', lanIf('R1', 'LAN4').name, false);
+      M.ospfPassive('R2', lanIf('R2', 'LAN3').name, true);
+      ok('passive on a PC LAN: still advertised, neighbours kept', E.ospf(nw()).nbrs.R1.length === 1 && route('R1', lan3.network, lan3.prefix, 'O') && allOk(), failing());
+      M.ospfNet('R2', '0', netOf(lanIf('R2', 'LAN2')), false);
+      ok('a LAN left out of the network statements is not learned', !route('R1', lan2.network, lan2.prefix, 'O') && !allOk());
+      M.ospfNet('R2', '0', netOf(lanIf('R2', 'LAN2')), true);
+      var r2e0 = lanIf('R2', 'LAN4'), wider = cidr(r2e0.ip, r2e0.prefix - 1);
+      M.setIface('R2', r2e0.name, wider);
+      ok('mismatched masks on the interconnect: no adjacency', E.ospf(nw()).nbrs.R1.length === 0, wider);
+      M.setIface('R2', r2e0.name, cidr(r2e0.ip, r2e0.prefix));
+      ok('fixed, back to working', allOk(), failing());
+      M.addRoute('R1', cidr(lan3.network, lan3.prefix), fmt(lanIf('R2', 'LAN4').ip));
+      var both = E.table(nw(), 'R1').filter(function (r) { return r.network === lan3.network && r.prefix === lan3.prefix; });
+      ok('a static route to the same network outranks OSPF', both.length === 2 && both[0].type === 'S' && both[0].selected && both[1].type === 'O' && !both[1].selected);
+      ok('and show ip route lists the OSPF one unselected', /\nO   /.test('\n' + text(FP.show.ipRoute(nw(), 'R1'))));
+      M.removeRoute('R1', lan3.network, lan3.prefix, lanIf('R2', 'LAN4').ip);
+      M.ospfRouterId('R2', '2.2.2.2');
+      ok('a router ID that is set is what the neighbours see', E.ospf(nw()).nbrs.R1[0].rid === N.parseAddr('2.2.2.2'));
+      ok('a bad router ID is refused', !!M.ospfRouterId('R2', 'two').error && !!M.ospfNet('R2', 'x', '10.0.0.0/8', true).error && !!M.ospfNet('R2', '0', '10.0.0.1/8', true).error);
+
+      lines.push('-- the VyOS commands');
+      M.ospfClear('R2');
+      ok('clearing OSPF on R2 takes its routes with it', !M.ospfConfig('R2') && !allOk());
+      var host = d.createElement('div');
+      d.body.appendChild(host);
+      var t2 = FP.term.create(host, 'R2', FP.ui.hooks);
+      t2.run('configure');
+      nw().devById.R2.ifaces.forEach(function (f) { t2.run('set protocols ospf area 0 network ' + netOf(f)); });
+      t2.run('set protocols ospf interface ' + lanIf('R2', 'LAN3').name + ' passive');
+      var before = t2.text().length;
+      t2.run('compare');
+      ok('compare lists the OSPF lines with a +', /\+ set protocols ospf area 0 network /.test(t2.text().slice(before)) && /\+ set protocols ospf interface eth\d passive/.test(t2.text().slice(before)));
+      t2.run('commit');
+      var cfg = M.ospfConfig('R2');
+      ok('commit applies them', cfg && cfg.nets.length === 3 && cfg.passive.length === 1 && allOk(), JSON.stringify(cfg));
+      before = t2.text().length;
+      t2.run('run show ip ospf neighbor');
+      ok('run show ip ospf neighbor works in configure mode', /Full\//.test(t2.text().slice(before)));
+      t2.run('set protocols ospf area banana network 1.2.3.0/24');
+      t2.run('set protocols ospf area 0 network 10.0.0.1/8');
+      t2.run('commit');
+      ok('a bad area or a network that is not a network number is refused', /OSPF area is a number|is not a network number/.test(t2.text()));
+      t2.run('delete protocols ospf');
+      t2.run('commit');
+      ok('delete protocols ospf removes it all', !M.ospfConfig('R2'));
+      t2.run('exit');
+      before = t2.text().length;
+      t2.run('show ip ospf neighbor');
+      ok('show ip ospf on a router without OSPF says so', /OSPF is not running on/.test(t2.text().slice(before)));
+      t2.run('configure');
+      nw().devById.R2.ifaces.forEach(function (f) { t2.run('set protocols ospf area 0.0.0.0 network ' + netOf(f)); });
+      t2.run('commit');
+      ok('the dotted area form is the same area', allOk() && M.ospfConfig('R2').nets.every(function (n) { return n.area === '0'; }), failing());
+      t2.run('exit');
+      t2.dispose();
+      return delay(400);
+    }).then(function () {
+      var saved = JSON.parse(w.localStorage.getItem('flightpath.progress')).byCode[CODE];
+      ok('OSPF settings are saved with the network', saved && saved.ospf && saved.ospf.R1 && saved.ospf.R1.originate === 'on' && saved.ospf.R2.nets.length === 3, JSON.stringify(saved && saved.ospf));
+      saved.ospf.R2 = { nets: ['0 ' + cidr(lan2.network, lan2.prefix), 'x 1.2.3.0/24', 7, '0 10.0.0.1/8'], passive: ['eth99', lanIf('R2', 'LAN3').name], originate: 'maybe', rid: 'two' };
+      saved.ospf.PC3 = { nets: ['0 10.0.0.0/8'] };
+      var store = JSON.parse(w.localStorage.getItem('flightpath.progress'));
+      store.byCode[CODE] = saved;
+      w.localStorage.setItem('flightpath.progress', JSON.stringify(store));
+      FP.app.go('FP1-10UNM2IJ');
+      FP.app.go(CODE);
+      var c2 = M.ospfConfig('R2');
+      ok('it comes back vetted: bad areas, numbers, interfaces, modes and router IDs dropped; PCs never carry OSPF',
+         c2 && c2.nets.length === 1 && c2.passive.length === 1 && c2.originate === '' && c2.rid === null && !M.ospfConfig('PC3'), JSON.stringify(c2));
+
+      lines.push('-- every level, by OSPF');
+      var bad = [];
+      FP.levels.list.forEach(function (lv) {
+        for (var s = 0; s < 5; s++) {
+          FP.app.go(C.encode({ level: lv.id, opts: 2, seed: 4400 + s * 13 }));
+          if (allOk() && goals().length > 1) bad.push(M.code() + ' worked with no OSPF');
+          ospfAll(true);
+          if (!allOk()) bad.push(M.code() + ': ' + failing());
+          M.resetAll();
+        }
+      });
+      ok('5 networks of each of the 7 levels route by OSPF alone, generated branches included', bad.length === 0, bad.slice(0, 4).join(' | '));
+      bad = [];
+      [3, 6].forEach(function (lv) {
+        FP.app.go(C.encode({ level: lv, opts: 3, seed: 4500 + lv }));
+        var plan = FP.gen.build(M.info());
+        plan.lans.forEach(function (l) {
+          if (l.kind === 'wan') return;
+          var gw = null;
+          plan.devices.forEach(function (dv) { dv.ifaces.forEach(function (f) { if (f.lan === l.id && f.role === 'gw') gw = f.ip; }); });
+          M.setGrid(l.id, 'net', cidr(l.network, l.prefix));
+          M.setGrid(l.id, 'gw', fmt(gw));
+        });
+        ospfAll(true);
+        if (!allOk()) bad.push(M.code() + ': ' + failing());
+        M.resetAll();
+      });
+      ok('Grid and OSPF together: planned, then routed by OSPF', bad.length === 0, bad.join(' | '));
+
+      lines.push('-- the router window');
+      FP.app.go(CODE);
+      M.resetAll();
+      FP.ui.openRouter('R2', 'config');
+      var box = $('config-ospf');
+      ok('an OSPF network\'s router has an OSPF section on its Configuration tab', !box.classList.contains('hidden') &&
+         box.querySelectorAll('input[data-ospf="net"]').length === nw().devById.R2.ifaces.length && !box.querySelector('[data-ospf="originate"]'));
+      // Each tick redraws the table, so each checkbox is found afresh.
+      function tickAll(skip) {
+        var n = $('config-ospf').querySelectorAll('input[data-ospf="net"]').length;
+        for (var i = 0; i < n; i++) {
+          var cb = $('config-ospf').querySelectorAll('input[data-ospf="net"]')[i];
+          if (skip && skip.test(cb.dataset.if)) continue;
+          cb.checked = true;
+          cb.dispatchEvent(new w.Event('change', { bubbles: true }));
+        }
+      }
+      tickAll(null);
+      ok('ticking In OSPF puts each interface in area 0 at once', M.ospfConfig('R2') && M.ospfConfig('R2').nets.length === nw().devById.R2.ifaces.length);
+      FP.ui.openRouter('R1', 'config');
+      box = $('config-ospf');
+      tickAll(/^eth0$/);
+      ok('the neighbour column shows R2 on the interconnect', /R2/.test($('config-ospf').textContent));
+      var orig = $('config-ospf').querySelector('[data-ospf="originate"]');
+      ok('the edge router offers to advertise its default route', !!orig);
+      orig.checked = true;
+      orig.dispatchEvent(new w.Event('change', { bubbles: true }));
+      ok('and ticking it does, so every path works', M.ospfConfig('R1').originate === 'on' && allOk(), failing());
+      FP.ui.openRouter('R2', 'routes');
+      ok('the Routes tab lists the learned routes and the neighbours', /OSPF default/.test($('route-rows').textContent) && /learned from/.test($('route-rows').textContent) &&
+         /OSPF neighbours: R1/.test($('route-ospf').textContent));
+      FP.ui.closeRouter();
+
+      lines.push('-- the menu and Scenarios');
+      ok('the menu shows Route by OSPF on for an OSPF network', d.querySelector('#menu [data-role="ospf-state"]').textContent === 'On');
+      $('scen-btn').click();
+      d.querySelector('#scen-practice [data-level="2"]').click();
+      ok('a new practice network keeps OSPF on', M.ospfMode() && /^FP1-22/.test(M.code()), M.code());
+      var seed = M.info().seed;
+      $('menu-btn').click();
+      d.querySelector('#menu [data-action="toggle-ospf"]').click();
+      ok('turning OSPF off in the menu switches to the same level and seed, plain, with no OSPF section', !M.ospfMode() && M.base().level === 2 &&
+         M.info().seed === seed && /^FP1-20/.test(M.code()) && (FP.ui.openRouter('R1', 'config'), $('config-ospf').classList.contains('hidden')));
+      FP.ui.closeRouter();
+      ok('no script errors in the page', errors.length === 0, errors.join(' | '));
+      finish();
+    }).catch(function (e) { finish(e); });
+  });
+})();
+</script>
+</body></html>

@@ -1,0 +1,253 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>W1 accessibility</title>
+<style>iframe { width: 1280px; height: 900px; border: 1px solid #ccc; }</style></head>
+<body>
+<pre id="out">running...</pre>
+<iframe id="app" title="application under test"></iframe>
+<script src="../src/rng.js"></script>
+<script src="../src/net.js"></script>
+<script src="../src/scenarios.js"></script>
+<script src="../src/levels.js"></script>
+<script src="../src/codes.js"></script>
+<script>
+// W1: the first accessibility batch. Focus into a router window and a
+// sniffer, and kept on a device through a redraw; the canvas menu's keys; a
+// dialog making the page inert; the docked tabs as a tablist of buttons; the
+// terminal as a log that keeps focus while busy; the router window's tab
+// keys; Clear All Local Data's confirm; the hover card's Escape and grace;
+// the live region (Paths, banners, the IP Grid), invalid fields; the menus'
+// roles, expanded states, first focus and closing on focus leaving; the
+// field borders; the dock's 24px buttons; the In OSPF checkbox's name.
+// Over http, as f4.
+(function () {
+  var lines = [], pass = 0, fail = 0, errors = [];
+  function ok(label, cond, detail) {
+    if (cond) { pass++; lines.push('PASS ' + label); }
+    else { fail++; lines.push('FAIL ' + label + (detail ? ' :: ' + detail : '')); }
+  }
+  var KEYS = ['flightpath.welcome', 'flightpath.progress', 'flightpath.theme'];
+  function clean() { KEYS.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* storage off */ } }); }
+  function finish(err) {
+    if (err) { fail++; lines.push('FAIL threw :: ' + (err.stack || err)); }
+    clean();
+    document.getElementById('out').textContent =
+      lines.join('\n') + '\n\n' + (fail === 0 ? 'ALL ' + pass + ' PASS' : (fail + ' FAILED, ' + pass + ' passed'));
+    document.title = fail === 0 ? 'PASS ' + pass : 'FAIL ' + fail;
+  }
+  if (!/^https?:$/.test(location.protocol)) { lines.push('FAIL this harness needs http; run testing/sweep.py'); fail++; finish(); return; }
+  clean();
+  localStorage.setItem('flightpath.welcome', '1');
+  var C = window.FlightPath.codes;
+  var CODE = C.encode({ level: 3, opts: 0, seed: 5151 });
+  var frame = document.getElementById('app');
+  function wait(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function waitReady(cb, tries) {
+    var w = frame.contentWindow, d = frame.contentDocument;
+    if (w && w.FlightPath && w.FlightPath.model && w.FlightPath.model.base() && d.querySelector('#layer-devices g.dev')) return cb(w, d);
+    if ((tries || 0) > 100) return finish(new Error('the page never finished booting'));
+    setTimeout(function () { waitReady(cb, (tries || 0) + 1); }, 50);
+  }
+  frame.addEventListener('load', function () { frame.contentWindow.addEventListener('error', function (e) { errors.push(e.message); }); });
+  frame.src = '../index.html#' + CODE;
+
+  waitReady(function (w, d) {
+    var FP = w.FlightPath, M = FP.model, U = FP.ui, $ = function (id) { return d.getElementById(id); };
+    function dev(id) { return d.querySelector('#layer-devices g.dev[data-id="' + id + '"]'); }
+    function key(el, k, o) { var e = new w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true, shiftKey: !!(o && o.shift) }); el.dispatchEvent(e); return e; }
+    function shown(id) { return !$(id).classList.contains('hidden'); }
+    function act() { return d.activeElement; }
+    function esc() { key(d, 'Escape'); }
+    function said() { return $('sr-status').textContent; }
+
+    Promise.resolve().then(function () {
+      lines.push('-- 1: focus goes where the window opens');
+      dev('R1').focus();
+      key(dev('R1'), 'Enter');
+      ok('Enter on a router opens its window with focus on its Routes tab', shown('router-win') && act() === $('rtab-routes'), act() && (act().id || act().tagName));
+      U.closeRouter();
+      dev('R2').focus();
+      M.move('R2', M.effective().devById.R2.x + 7, M.effective().devById.R2.y);
+      ok('a redraw gives focus back to the device that had it', act() === dev('R2'), act() && act().tagName);
+      key(dev('R2'), 'F10', { shift: true });
+      var items = Array.prototype.slice.call($('ctx-menu').querySelectorAll('button'));
+      ok('Shift+F10 opens the menu, its items menu items, the first focused', shown('ctx-menu') && items.length > 2 && act() === items[0] &&
+         items.every(function (b) { return b.getAttribute('role') === 'menuitem'; }));
+      key($('ctx-menu'), 'ArrowDown');
+      ok('Down moves to the next item', act() === items[1]);
+      key($('ctx-menu'), 'End');
+      ok('End to the last', act() === items[items.length - 1]);
+      key($('ctx-menu'), 'ArrowDown');
+      ok('and Down from the last wraps to the first', act() === items[0]);
+      key($('ctx-menu'), 'ArrowUp');
+      ok('Up from the first wraps to the last', act() === items[items.length - 1]);
+      esc();
+      ok('Escape closes it', !shown('ctx-menu'));
+      var lan = M.effective().lans.filter(function (l) { return l.kind === 'lan'; })[0].id;
+      U.openSniffer(lan);
+      var sw = d.querySelector('.app-win[data-key="sniff:' + lan + '"]');
+      ok('a sniffer takes focus as it opens', !!sw && act() === sw, act() && act().className);
+      FP.win.close('sniff:' + lan);
+
+      lines.push('-- 3: a dialog makes the page inert');
+      U.modal('help-modal', true);
+      ok('while Help is open the toolbar, the canvas and the router window are inert, the dialog and the live region not',
+         $('toolbar').inert && $('workspace').inert && $('router-win').inert && $('menu').inert && !$('help-modal').inert && !$('sr-status').inert);
+      esc();
+      ok('Escape closes it and nothing is inert', !shown('help-modal') && !$('toolbar').inert && !$('workspace').inert);
+      U.modal('load-modal', true);
+      $('load-modal').querySelector('.modal-backdrop').click();
+      ok('a click on the backdrop does the same', !shown('load-modal') && !$('workspace').inert);
+
+      lines.push('-- 4 and 17: the dock');
+      var pcs = M.effective().devices.filter(function (x) { return x.type === 'client'; });
+      U.openPc(pcs[0].id); FP.win.get('pc:' + pcs[0].id).dock();
+      U.openPc(pcs[1].id); FP.win.get('pc:' + pcs[1].id).dock();
+      var tab0 = d.querySelector('#dock-tabs .tab-item[data-key="pc:' + pcs[0].id + '"]'), tab1 = d.querySelector('#dock-tabs .tab-item[data-key="pc:' + pcs[1].id + '"]');
+      var nm0 = tab0.querySelector('.tab-name'), nm1 = tab1.querySelector('.tab-name');
+      ok('the dock is a tablist; a docked window\'s name is a tab, Float and Close are buttons named for it', $('dock-tabs').getAttribute('role') === 'tablist' &&
+         nm0.tagName === 'BUTTON' && nm0.getAttribute('role') === 'tab' && tab0.querySelector('.popout').tagName === 'BUTTON' && tab0.querySelector('.close').tagName === 'BUTTON' &&
+         tab0.querySelector('.popout').getAttribute('aria-label') === 'Float ' + pcs[0].name + ' terminal' && tab0.querySelector('.close').getAttribute('aria-label') === 'Close ' + pcs[0].name + ' terminal');
+      var panel = $(nm1.getAttribute('aria-controls'));
+      ok('the shown one is selected, and its body is its tabpanel', nm1.getAttribute('aria-selected') === 'true' && nm0.getAttribute('aria-selected') === 'false' &&
+         panel && panel.getAttribute('role') === 'tabpanel' && panel.getAttribute('aria-labelledby') === nm1.id);
+      nm1.focus();
+      key(nm1, 'ArrowLeft');
+      ok('Left moves to the other tab and shows it', act() === nm0 && nm0.getAttribute('aria-selected') === 'true' && !d.querySelector('.dock-body[data-key="pc:' + pcs[0].id + '"]').classList.contains('hidden'));
+      var r0 = tab0.querySelector('.popout').getBoundingClientRect(), r1 = tab0.querySelector('.close').getBoundingClientRect();
+      ok('Float and Close are 24px each way for a mouse too', r0.width >= 24 && r0.height >= 24 && r1.width >= 24 && r1.height >= 24, [r0.width, r0.height, r1.width, r1.height].join(' '));
+      tab0.querySelector('.popout').click();
+      ok('Float, a button, floats it', !!d.querySelector('.app-win[data-key="pc:' + pcs[0].id + '"]'));
+      FP.win.close('pc:' + pcs[0].id); FP.win.close('pc:' + pcs[1].id);
+
+      lines.push('-- 5: the terminal');
+      U.openPc(pcs[0].id);
+      var t = U.terms()[pcs[0].id], root = t.el, input = root.querySelector('.input'), screen = root.querySelector('.screen');
+      ok('its screen is a log, its command line named for the PC', screen.getAttribute('role') === 'log' && input.getAttribute('aria-label') === pcs[0].name + ' command line');
+      input.focus();
+      input.value = 'ping -c 1 8.8.8.8';
+      key(input, 'Enter');
+      ok('while a command runs the terminal holds focus, and says Ctrl+C stops it', act() === root && /Ctrl\+C stops it/.test(root.getAttribute('aria-label')));
+      return wait(4500).then(function () {
+        ok('and the command line has it back when it ends', act() === input && !/Ctrl/.test(root.getAttribute('aria-label')));
+        FP.win.close('pc:' + pcs[0].id);
+      });
+    }).then(function () {
+      lines.push('-- 7: the router window\'s tabs');
+      U.openRouter('R1', 'routes');
+      var tabs = ['routes', 'terminal', 'config'].map(function (k) { return $('rtab-' + k); });
+      ok('a labelled tablist; each tab controls its tabpanel; only the selected one is a Tab stop', d.querySelector('#router-win .win-tabs').getAttribute('aria-label') &&
+         tabs.every(function (b) { var p = $(b.getAttribute('aria-controls')); return p && p.getAttribute('role') === 'tabpanel' && p.getAttribute('aria-labelledby') === b.id; }) &&
+         tabs[0].tabIndex === 0 && tabs[1].tabIndex === -1 && tabs[2].tabIndex === -1);
+      key(tabs[0], 'ArrowRight');
+      ok('Right selects the Terminal tab and keeps focus on it', act() === tabs[1] && tabs[1].getAttribute('aria-selected') === 'true' && tabs[1].tabIndex === 0 && tabs[0].tabIndex === -1);
+      key(tabs[1], 'End');
+      ok('End the last', act() === tabs[2] && shown('rpane-config'));
+      key(tabs[2], 'Home');
+      ok('Home the first', act() === tabs[0] && shown('rpane-routes'));
+      key(tabs[0], 'ArrowLeft');
+      ok('Left from the first wraps to the last', act() === tabs[2]);
+      U.closeRouter();
+
+      lines.push('-- 10: Clear All Local Data');
+      // R2 was moved above, so there is saved work to clear.
+      return wait(400);
+    }).then(function () {
+      var had = !!localStorage.getItem('flightpath.progress');
+      d.querySelector('#menu [data-action="clear-local"]').click();
+      ok('it asks first, with Cancel focused', shown('clear-modal') && act() === $('clear-modal').querySelector('[data-action="clear-cancel"]') && had);
+      $('clear-modal').querySelector('[data-action="clear-cancel"]').click();
+      ok('Cancel keeps everything', !shown('clear-modal') && !!localStorage.getItem('flightpath.progress'));
+      d.querySelector('#menu [data-action="clear-local"]').click();
+      $('clear-modal').querySelector('[data-action="clear-confirm"]').click();
+      ok('Clear Everything clears it', !shown('clear-modal') && !localStorage.getItem('flightpath.progress'));
+
+      lines.push('-- 11: the hover card');
+      dev('R2').focus();
+      ok('focus shows a router\'s card, which says Enter opens it', shown('tooltip') && /press Enter/.test($('tooltip').textContent));
+      esc();
+      ok('Escape puts it away', !shown('tooltip'));
+      ok('the card takes the pointer', w.getComputedStyle($('tooltip')).pointerEvents === 'auto');
+      var img = dev('R1').querySelector('.dev-img'), r = img.getBoundingClientRect();
+      function pmove(el, x, y) { el.dispatchEvent(new w.PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', clientX: x, clientY: y, pointerId: 1 })); }
+      pmove(img, r.left + 5, r.top + 5);
+      ok('hovering a device shows its card', shown('tooltip'));
+      pmove($('canvas'), 3, 3);
+      ok('moving off it leaves the card a moment', shown('tooltip'));
+      $('tooltip').dispatchEvent(new w.PointerEvent('pointerenter', { pointerType: 'mouse' }));
+      return wait(450);
+    }).then(function () {
+      ok('so the pointer can move onto it, and it stays', shown('tooltip'));
+      $('tooltip').dispatchEvent(new w.PointerEvent('pointerleave', { pointerType: 'mouse' }));
+      return wait(450);
+    }).then(function () {
+      ok('leaving the card puts it away', !shown('tooltip'));
+
+      lines.push('-- 12: what changes is announced');
+      ok('the banner is not a second live region', !$('banner').getAttribute('role') && $('sr-status').getAttribute('role') === 'status' && $('sr-status').parentNode === d.body);
+      U.banner('Hello <strong>there</strong>.', 'info', 0);
+      return wait(150);
+    }).then(function () {
+      ok('a banner\'s text is announced', said() === 'Hello there.', said());
+      var s = FP.gen.solution(M.base()), rid = Object.keys(s)[0], rt = s[rid][0];
+      M.addRoute(rid, FP.net.formatCidr(rt), FP.net.formatAddr(rt.via));
+      return wait(900);
+    }).then(function () {
+      ok('a route that changes the Paths count has it announced', /^Paths: \d+ of \d+ work\.$/.test(said()), said());
+      U.openRouter('R1', 'routes');
+      $('route-dest').value = 'nonsense'; $('route-via').value = '1.2.3.4';
+      $('route-form').dispatchEvent(new w.Event('submit', { cancelable: true }));
+      ok('a refused route marks its fields invalid, which name the message', $('route-dest').getAttribute('aria-invalid') === 'true' && $('route-via').getAttribute('aria-invalid') === 'true' &&
+         $('route-dest').getAttribute('aria-describedby') === 'route-msg' && /destination/i.test($('route-msg').textContent));
+      U.closeRouter();
+      FP.app.go(C.encode({ level: 3, opts: 1, seed: 5151 }));
+      U.openGrid();
+      var inp = $('grid-body').querySelector('input[data-grid-field="net"]'), lan = inp.dataset.gridLan;
+      inp.value = '10.0.0.5/24';
+      inp.dispatchEvent(new w.Event('change', { bubbles: true }));
+      return wait(150).then(function () {
+        var again = $('grid-body').querySelector('input[data-grid-lan="' + lan + '"][data-grid-field="net"]'), msg = $('gm-' + lan);
+        ok('an IP Grid entry with a problem is invalid and names its message', again.getAttribute('aria-invalid') === 'true' && again.getAttribute('aria-describedby') === 'gm-' + lan && !!msg && msg.textContent.length > 5);
+        ok('and the problem is announced with its LAN', said().indexOf(lan + ': ') === 0 && said().length > lan.length + 8, said());
+        U.modal('grid-modal', false);
+      });
+    }).then(function () {
+      lines.push('-- 13: the menus');
+      ok('the menu\'s flyouts are groups, their buttons with no popup role', ['menu-share', 'menu-settings', 'menu-docs'].every(function (id) { return $(id).getAttribute('role') === 'group'; }) &&
+         !d.querySelector('#menu [aria-haspopup]'));
+      ok('the level badge, the Paths meter and the dock toggle say what they open', $('level-badge').getAttribute('aria-controls') === 'scen-drawer' &&
+         $('goal-meter').getAttribute('aria-controls') === 'goals-pop' && $('bottom-toggle').getAttribute('aria-controls') === 'dock-bodies topo-summary');
+      $('menu-btn').click();
+      ok('the menu opened from the keyboard puts focus on its first item', shown('menu') && act() === $('menu').querySelector('.drawer-item'));
+      $('goal-meter').focus();
+      ok('and closes when focus moves on past it', !shown('menu') && $('menu-btn').getAttribute('aria-expanded') === 'false');
+      $('level-badge').click();
+      ok('the level badge opens Scenarios, expanded, focus on its first row', shown('scen-drawer') && $('level-badge').getAttribute('aria-expanded') === 'true' && $('scen-drawer').contains(act()));
+      $('goal-meter').focus();
+      ok('which closes as focus leaves it', !shown('scen-drawer') && $('level-badge').getAttribute('aria-expanded') === 'false');
+      $('goal-meter').click();
+      ok('the Paths meter opens its list, expanded, focus on the first path', shown('goals-pop') && $('goal-meter').getAttribute('aria-expanded') === 'true' && $('goals-pop').contains(act()));
+      $('menu-btn').focus();
+      ok('and it closes as focus leaves', !shown('goals-pop') && $('goal-meter').getAttribute('aria-expanded') === 'false');
+
+      lines.push('-- 15: the fields');
+      U.openRouter('R1', 'routes');
+      var cs = w.getComputedStyle($('route-dest')), ph = w.getComputedStyle($('route-dest'), '::placeholder');
+      ok('a text field\'s border is the input-border token, its placeholder the muted ink', cs.borderTopColor === 'rgb(117, 110, 101)' && ph.color === 'rgb(95, 89, 82)', cs.borderTopColor + ' ' + ph.color);
+      U.closeRouter();
+
+      lines.push('-- 18: the In OSPF checkbox');
+      FP.app.go(C.encode({ level: 3, opts: 2, seed: 5151 }));
+      U.openRouter('R1', 'config');
+      var chk = $('config-ospf').querySelector('input[data-ospf="net"]');
+      ok('it is named for its interface', !!chk && chk.getAttribute('aria-label') === chk.dataset.if + ' in OSPF', chk && chk.getAttribute('aria-label'));
+      chk.click();
+      var again = $('config-ospf').querySelector('input[data-ospf="net"][data-if="' + chk.dataset.if + '"]');
+      ok('and, once in, says its area too', again.getAttribute('aria-label') === chk.dataset.if + ' in OSPF, area 0', again.getAttribute('aria-label'));
+      U.closeRouter();
+      ok('no script errors in the page', errors.length === 0, errors.join(' | '));
+      finish();
+    }).catch(function (e) { finish(e); });
+  });
+})();
+</script>
+</body></html>
