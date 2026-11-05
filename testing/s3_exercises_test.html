@@ -87,7 +87,9 @@ window.addEventListener('DOMContentLoaded', function () {
       ok('every network as the handout prints it', lanBad.length === 0 && nw.lans.length === Object.keys(e.lans).length,
          lanBad.map(function (id) { return id + ' ' + lanNet(nw, id); }).join(', '));
       ok('the ISP and the edge router on the WAN: ' + e.isp + ' and ' + e.edge, fmt(nw.devById.NET.ifaces[0].ip) === e.isp && addr(nw, 'R1', 'eth0') === e.edge);
-      // The names are the author's (Exercise 1's routers are R1 and R2 since 2026-11-03); the ports are the handout's.
+      // The names and the ports are the handout's (Exercise 1's routers are VyOS-1 and VyOS-2 again since 2026-11-05).
+      var rnames = Object.keys(e.ports).map(function (rid) { return nw.devById[rid].name; });
+      ok('the routers have the handout\'s names, VyOS-1 and on', rnames.join() === Object.keys(e.ports).map(function (rid) { return 'VyOS-' + rid.slice(1); }).join(), rnames.join());
       var names = Object.keys(e.ports).every(function (rid) {
         return nw.devById[rid].ifaces.map(function (f) { return f.name; }).join() === e.ports[rid].join();
       });
