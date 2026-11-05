@@ -46,7 +46,7 @@
 
 <h2 id="what-it-teaches">What it teaches</h2>
 <p>FlightPath teaches IPv4 static routing on the networks the ITS 2300 exercises draw. Every router starts with its interface addresses, its default route and its DNS server already set, so the only thing a student has to supply is the static routes that lead back down the tree. The forwarding is real: longest match, connected before static, an inactive route when the next hop is not on a connected network, NAT at the edge router, and replies that need their own route home. The balls on the wires and the sniffers replay exactly what the route tables do, so a student can see where a packet goes and where it stops.</p>
-<p>Routes go in either way: on a router's Routes tab, or in its Terminal tab with the VyOS commands the lab routers use (<code>configure</code>, <code>set protocols static route &lt;network&gt;/&lt;prefix&gt; next-hop &lt;address&gt;</code>, <code>commit</code>, <code>save</code>). The PCs answer like Linux hosts: <code>ping</code>, <code>traceroute</code>, <code>ip a</code>, <code>ip route</code>, <code>nslookup</code>.</p>
+<p>Routes go in either way: on a router's Routes tab, or in its Terminal tab with the VyOS commands the lab routers use (<code>configure</code>, <code>set protocols static route &lt;network&gt;/&lt;prefix&gt; next-hop &lt;address&gt;</code>, <code>commit</code>, <code>save</code>). Its <strong>VyOS</strong> tab lists the commands that give the router the routes it has now, in that same form (OSPF and IPv6 included), with a button to copy them: the commands a student would type on the lab's VyOS router. The PCs answer like Linux hosts: <code>ping</code>, <code>traceroute</code>, <code>ip a</code>, <code>ip route</code>, <code>nslookup</code>.</p>
 
 <h2 id="levels">The levels</h2>
 <table>
@@ -172,7 +172,7 @@
 <p>Because the work stays in the browser, collect evidence of it:</p>
 <ul>
   <li>A screenshot of the open Paths list, all green, with the network code visible in the toolbar.</li>
-  <li>The output of <code>show configuration commands</code> or <code>show ip route</code> from each router's Terminal tab, pasted as text.</li>
+  <li>The output of <code>show configuration commands</code> or <code>show ip route</code> from each router's Terminal tab, or the lines its VyOS tab copies, pasted as text.</li>
   <li>A <code>traceroute</code> from one PC to another, or to 8.8.8.8, with a sentence on what each hop is.</li>
   <li>For a deeper question, a sniffer capture on the WAN during a ping, and an explanation of why the source address differs from the PC's.</li>
 </ul>

@@ -528,6 +528,15 @@ input::placeholder, textarea::placeholder { color: var(--ink-muted); opacity: 1;
 .form-msg.ok { color: var(--ok); }
 .form-msg.warn { color: var(--warn-fg); }
 .form-msg.err { color: var(--error-fg); }
+/* R1: the VyOS tab, in a console's colours; a long command wraps at its spaces, indented under itself,
+   and scrolls rather than break a word too long for the line. */
+.vyos-cmds {
+  padding: 8px 10px; border-radius: 4px; background: var(--term-bg); color: var(--term-fg); overflow-x: auto;
+  font-family: var(--font-mono); font-size: 13px; line-height: 1.45;
+}
+.vy-line { padding-left: 2ch; text-indent: -2ch; }
+.vy-line .vy-w { white-space: nowrap; }
+.vy-line.vy-mode { color: var(--term-info); }
 
 /* ----- Sniffer (Wireshark's columns) ----- */
 .sniff { display: flex; flex-direction: column; background: var(--surface); color: var(--ink); font-size: 12px; }
@@ -714,11 +723,15 @@ body.dark .ospf-h { color: var(--green); }
   /* W15: the mode tab reads Summary (its name stays Topology Summary), and the dock's hint gives the tabs its room. */
   .bottom-mode .ts-long { display: none; }
   .collapsed-hint { display: none !important; }
+  /* R1: the router window's four tabs share the row. */
+  .win-tabs { padding: 6px 4px 0; }
+  .win-tabs button { padding: 6px 9px; }
 }
 /* W10: at the narrowest the duck steps aside and the meter is a count, so the level badge shows. */
 @media (max-width: 360px) {
   .brand-mark { display: none; }
   .goal-meter [data-role="goal-text"] { font-size: 12px; }
+  .win-tabs button { padding: 6px 6px; }
 }
 @media (max-height: 520px) {
   :root { --bottom-h: 150px; }

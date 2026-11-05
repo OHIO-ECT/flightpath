@@ -41,6 +41,10 @@
    row the keyboard reaches picks its device (or lights its LAN's wires) on
    the canvas, panned into view, and opens it or its menu as the canvas does.
 
+   R1: the router window's VyOS tab lists the commands that give the router
+   the routes it has now (show.routeCommands, inside configure, commit and
+   save), follows every routing change, and copies them.
+
    Public API:
      NS.ui.init()                -> wire the page (once)
      NS.ui.loaded(result)        -> after model.load: redraw, fit, close the windows
@@ -160,8 +164,20 @@
   }
 
   // ---- clipboard -----------------------------------------------------------------
-  function copy(text, what) {
+  // A block's copy (R1, the VyOS tab) names what it copied instead of
+  // printing it, and where the browser will not copy, selects the block for
+  // Ctrl+C.
+  function copy(text, what, block) {
     function done(ok) {
+      if (block) {
+        if (!ok) {
+          var r = document.createRange(), s = window.getSelection();
+          r.selectNodeContents(block); s.removeAllRanges(); s.addRange(r);
+        }
+        banner(ok ? 'Copied ' + esc(what) + '.' : 'This browser would not copy ' + esc(what) + ', so they are selected: press Ctrl+C (Command+C on a Mac).',
+               ok ? 'ok' : 'info', ok ? 4000 : 0);
+        return;
+      }
       banner(ok ? 'Copied ' + esc(what) + ': <code>' + esc(text) + '</code>' : 'Copy this ' + esc(what) + ': <code>' + esc(text) + '</code>', ok ? 'ok' : 'info', ok ? 4000 : 0);
     }
     if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -583,6 +599,7 @@
     document.querySelectorAll('#router-win [data-pane]').forEach(function (p) { p.classList.toggle('hidden', p.dataset.pane !== tab); });
     if (tab === 'routes') { fillRoutes(); fillRoutes6(); fillOspf(); }
     if (tab === 'config') fillConfig();
+    if (tab === 'vyos') fillVyos();
     if (tab === 'terminal' && terms[routerId]) terms[routerId].focus();
   }
 
@@ -677,6 +694,40 @@
     $('config-gw').value = gw === null ? '' : addr(gw);
     $('config-dns').value = d.dns === null || d.dns === undefined ? '' : addr(d.dns);
     fillOspf();
+  }
+
+  // ---- R1: the VyOS tab ---------------------------------------------------------------
+  // The commands that give this router the routes it has now, as typed on a
+  // VyOS router (the user, 2026-11-05: "Add a new tab for routers called
+  // VyOS"): configure, the set commands (show.routeCommands, the same lines
+  // show configuration commands prints, OSPF and IPv6 included), commit and
+  // save. It follows every routing change while it is open.
+  function vyosLines() {
+    var cmds = NS.show.routeCommands(nw(), routerId).map(function (l) { return l.text; });
+    return cmds.length ? ['configure'].concat(cmds, ['commit', 'save']) : [];
+  }
+
+  function fillVyos() {
+    if (!routerId) return;
+    var d = nw().devById[routerId], lines = vyosLines(), ospf = !!d.ospf || NS.model.ospfMode();
+    var what = ospf ? 'routes and OSPF settings' : 'routes';
+    $('vyos-note').textContent = lines.length ?
+      'The commands that give ' + d.name + ' the ' + what + ' it has now, as you would type them on a VyOS router. They change as its ' + what + ' do.' :
+      d.name + ' has no static routes' + (ospf ? ' or OSPF settings' : '') + ' yet. Add a route on the Routes tab' +
+      (ospf ? ', or put an interface in OSPF on the Configuration tab' : '') + ', and its command shows here.';
+    $('vyos-cmds').classList.toggle('hidden', !lines.length);
+    $('vyos-actions').classList.toggle('hidden', !lines.length);
+    // Each word whole, so a long command wraps only at its spaces (never at
+    // the hyphen in next-hop, or inside an address).
+    $('vyos-cmds').innerHTML = lines.map(function (t) {
+      return '<div class="vy-line' + (/^set /.test(t) ? '' : ' vy-mode') + '">' +
+             t.split(' ').map(function (w) { return '<span class="vy-w">' + esc(w) + '</span>'; }).join(' ') + '</div>';
+    }).join('');
+  }
+
+  function copyVyos() {
+    var lines = vyosLines();
+    if (lines.length) copy(lines.join('\n'), nw().devById[routerId].name + '\'s VyOS commands', $('vyos-cmds'));
   }
 
   // ---- O1: OSPF in the router window ------------------------------------------------
@@ -833,6 +884,7 @@
         items.push({ label: 'Routes', act: function () { openRouter(d.id, 'routes'); } });
         items.push({ label: 'Terminal', act: function () { openRouter(d.id, 'terminal'); } });
         items.push({ label: 'Configuration', act: function () { openRouter(d.id, 'config'); } });
+        items.push({ label: 'VyOS', act: function () { openRouter(d.id, 'vyos'); } });
       } else if (d.type === 'client') {
         items.push({ label: 'Open Terminal', act: function () { openPc(d.id); } });
       }
@@ -1413,6 +1465,7 @@
       case 'zoom-out': { var r2 = svg.getBoundingClientRect(); zoomAt(1 / 1.2, r2.width / 2, r2.height / 2); return; }
       case 'close-router': closeRouter(); return;
       case 'router-tab': showRouterTab(el.dataset.tab); return;
+      case 'copy-vyos': copyVyos(); return;
       case 'del-route':
         NS.model.removeRoute(routerId, parseInt(el.dataset.net, 10), parseInt(el.dataset.prefix, 10), parseInt(el.dataset.via, 10));
         $('route-msg').textContent = 'Deleted.'; $('route-msg').className = 'form-msg ok';
@@ -1510,6 +1563,7 @@
     if (kind === 'routing') {
       updateGoals(true);
       if (routerId && routerTab === 'routes') { fillRoutes(); fillRoutes6(); }
+      if (routerId && routerTab === 'vyos') fillVyos();
       if (routerId) fillOspf();
       // After the browser has moved focus (a Tab out of a grid field).
       setTimeout(refreshGrid, 0);

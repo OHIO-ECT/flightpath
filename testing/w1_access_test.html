@@ -134,18 +134,18 @@
     }).then(function () {
       lines.push('-- 7: the router window\'s tabs');
       U.openRouter('R1', 'routes');
-      var tabs = ['routes', 'terminal', 'config'].map(function (k) { return $('rtab-' + k); });
+      var tabs = ['routes', 'terminal', 'config', 'vyos'].map(function (k) { return $('rtab-' + k); });
       ok('a labelled tablist; each tab controls its tabpanel; only the selected one is a Tab stop', d.querySelector('#router-win .win-tabs').getAttribute('aria-label') &&
          tabs.every(function (b) { var p = $(b.getAttribute('aria-controls')); return p && p.getAttribute('role') === 'tabpanel' && p.getAttribute('aria-labelledby') === b.id; }) &&
-         tabs[0].tabIndex === 0 && tabs[1].tabIndex === -1 && tabs[2].tabIndex === -1);
+         tabs[0].tabIndex === 0 && tabs[1].tabIndex === -1 && tabs[2].tabIndex === -1 && tabs[3].tabIndex === -1);
       key(tabs[0], 'ArrowRight');
       ok('Right selects the Terminal tab and keeps focus on it', act() === tabs[1] && tabs[1].getAttribute('aria-selected') === 'true' && tabs[1].tabIndex === 0 && tabs[0].tabIndex === -1);
       key(tabs[1], 'End');
-      ok('End the last', act() === tabs[2] && shown('rpane-config'));
-      key(tabs[2], 'Home');
+      ok('End the last (VyOS, R1)', act() === tabs[3] && shown('rpane-vyos'));
+      key(tabs[3], 'Home');
       ok('Home the first', act() === tabs[0] && shown('rpane-routes'));
       key(tabs[0], 'ArrowLeft');
-      ok('Left from the first wraps to the last', act() === tabs[2]);
+      ok('Left from the first wraps to the last', act() === tabs[3]);
       U.closeRouter();
 
       lines.push('-- 10: Clear All Local Data');

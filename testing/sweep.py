@@ -56,6 +56,7 @@ DEFAULT_TESTS = [
     ("w1_access_test.html", "http"),
     ("w2_access_test.html", "http"),
     ("w3_access_test.html", "http"),
+    ("r1_vyos_test.html", "http"),
 ]
 
 POLL_S = 0.3

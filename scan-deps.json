@@ -17,7 +17,7 @@
   "summary":  ["engine", "render"],
   "sniff":    ["net", "packets"],
   "traffic":  ["net", "rng", "engine", "model", "packets"],
-  "ui":       ["net", "levels", "codes", "engine", "model", "render", "packets", "term", "theme", "win", "summary", "sniff", "traffic"],
+  "ui":       ["net", "levels", "codes", "engine", "model", "show", "render", "packets", "term", "theme", "win", "summary", "sniff", "traffic"],
   "scenfile": ["net", "levels"],
   "builder":  ["net", "rng", "levels", "codes", "gen", "engine", "model", "render", "win", "scenfile"],
   "app":      ["levels", "codes", "model", "render", "ui", "theme", "builder"]

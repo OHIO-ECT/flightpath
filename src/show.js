@@ -23,6 +23,7 @@
      NS.show.ipRoute6Linux(nw, id)    -> ip -6 route (V1)
      NS.show.interfaces(nw, rid)      -> show interfaces
      NS.show.config(nw, rid)          -> show configuration commands
+     NS.show.routeCommands(nw, rid)   -> its routing lines alone, OSPF, static and static6 (R1, the VyOS tab)
      NS.show.ipAddr(nw, id)           -> ip a
      NS.show.ipRouteLinux(nw, id)     -> ip route
      NS.show.ifconfig(nw, id)         -> ifconfig
@@ -146,15 +147,13 @@
     return out;
   }
 
-  function config(nw, rid) {
+  // R1: the routing part of the configuration as set commands, OSPF, then
+  // the static routes, then the IPv6 ones (VyOS lists its configuration in
+  // order, so ospf comes before static). The router window's VyOS tab
+  // lists these, and show configuration commands has them in its middle,
+  // so the two always agree.
+  function routeCommands(nw, rid) {
     var d = nw.devById[rid], out = [];
-    d.ifaces.forEach(function (f) {
-      if (f.ip !== null && !only6(nw)) out.push(L("set interfaces ethernet " + f.name + " address '" + cidr(f.ip, f.prefix) + "'"));
-      var g = port6(nw, rid, f.name);
-      if (g) out.push(L("set interfaces ethernet " + f.name + " address '" + cidr(g.ip, g.prefix) + "'"));
-      out.push(L("set interfaces ethernet " + f.name + " description '" + lanName(nw, f) + "'"));
-    });
-    // O1: VyOS lists its configuration in order, so ospf comes before static.
     if (d.ospf) {
       d.ospf.nets.forEach(function (n) { out.push(L('set protocols ospf area ' + n.area + ' network ' + cidr(n.network, n.prefix))); });
       if (d.ospf.originate) out.push(L('set protocols ospf default-information originate' + (d.ospf.originate === 'always' ? ' always' : '')));
@@ -169,6 +168,21 @@
       d6.routes.slice().sort(function (a, b) { return (a.network < b.network ? -1 : a.network > b.network ? 1 : 0) || (a.prefix - b.prefix); }).forEach(function (r) {
         out.push(L('set protocols static route6 ' + cidr(r.network, r.prefix) + ' next-hop ' + addr(r.via)));
       });
+    }
+    return out;
+  }
+
+  function config(nw, rid) {
+    var d = nw.devById[rid], out = [];
+    d.ifaces.forEach(function (f) {
+      if (f.ip !== null && !only6(nw)) out.push(L("set interfaces ethernet " + f.name + " address '" + cidr(f.ip, f.prefix) + "'"));
+      var g = port6(nw, rid, f.name);
+      if (g) out.push(L("set interfaces ethernet " + f.name + " address '" + cidr(g.ip, g.prefix) + "'"));
+      out.push(L("set interfaces ethernet " + f.name + " description '" + lanName(nw, f) + "'"));
+    });
+    out = out.concat(routeCommands(nw, rid));
+    var d6 = six(nw, rid);
+    if (d6) {
       // The Router Advertisements a LAN's PCs take their addresses and default route from.
       d6.ifaces.forEach(function (f) {
         var l = (nw.v6 || nw).lanById[f.lan];
@@ -308,7 +322,7 @@
 
   NS.show = {
     ospfNeighbor: ospfNeighbor, ospfRoute: ospfRoute,
-    ipRoute: ipRoute, ipRoute6: ipRoute6, interfaces: interfaces, config: config, ipAddr: ipAddr, ipRouteLinux: ipRouteLinux,
+    ipRoute: ipRoute, ipRoute6: ipRoute6, interfaces: interfaces, config: config, routeCommands: routeCommands, ipAddr: ipAddr, ipRouteLinux: ipRouteLinux,
     ipRoute6Linux: ipRoute6Linux,
     ifconfig: ifconfig, resolvConf: resolvConf, mac: mac, uptime: uptime, cidr: cidr, addr: addr
   };

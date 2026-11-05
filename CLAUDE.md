@@ -352,6 +352,23 @@ DNS, etc.)"
 **How to apply:** The Terminal tab speaks VyOS so the answer sheets'
 `set protocols static route X next-hop Y` works as typed.
 
+### A fourth router tab, VyOS, lists the route commands
+
+The router window's last tab, VyOS, lists the commands that give the
+router the routes it has now, inside configure, commit and save.
+
+**Why:** User, 2026-11-05: "Add a new tab for routers called VyOS. In
+that tab show the vyos CLI commands that would be used to set the route
+commands. They would look like this. set protocols static route
+<NETWORK #>/<MASK> next-hop <IP>".
+
+**How to apply:** The lines come from `show.routeCommands`, which
+`show configuration commands` also uses, so the tab, the Terminal and the
+Routes tab always agree. The mask is the prefix length, as VyOS takes it.
+The default route is listed like any other; IPv6 adds `static route6`
+lines and OSPF its `set protocols ospf` lines. Copy Commands copies them.
+`r1_vyos_test` holds it.
+
 ### Interfaces are eth0, eth1, eth2
 
 **Why:** User, 2026-11-03: "All interface names that are used will follow the

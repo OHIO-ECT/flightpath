@@ -1,0 +1,210 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>R1 VyOS tab</title>
+<style>iframe { width: 1280px; height: 900px; border: 1px solid #ccc; }</style></head>
+<body>
+<pre id="out">running...</pre>
+<iframe id="app" title="application under test"></iframe>
+<script src="../src/rng.js"></script>
+<script src="../src/net.js"></script>
+<script src="../src/scenarios.js"></script>
+<script src="../src/levels.js"></script>
+<script src="../src/codes.js"></script>
+<script>
+// R1: the router window's VyOS tab, the commands that give a router the
+// routes it has now, as typed on a VyOS router (configure, the set
+// commands, commit, save). The tab and its keys, the lines in VyOS's
+// order and in step with the Routes tab, the Terminal and show
+// configuration commands, Copy (and its fallback), the canvas menu, dual
+// stack, IPv6 only, an OSPF router with nothing yet and then OSPF, and a
+// 320 pixel phone. Over http.
+(function () {
+  var lines = [], pass = 0, fail = 0, errors = [];
+  function ok(label, cond, detail) {
+    if (cond) { pass++; lines.push('PASS ' + label); }
+    else { fail++; lines.push('FAIL ' + label + (detail ? ' :: ' + detail : '')); }
+  }
+  var KEYS = ['flightpath.welcome', 'flightpath.progress', 'flightpath.theme', 'flightpath.motion', 'flightpath.traffic', 'flightpath.builder'];
+  function clean() { KEYS.forEach(function (k) { try { localStorage.removeItem(k); } catch (e) { /* storage off */ } }); }
+  function finish(err) {
+    if (err) { fail++; lines.push('FAIL threw :: ' + (err.stack || err)); }
+    if (errors.length) { fail++; lines.push('FAIL the page threw :: ' + errors.join(' | ')); }
+    clean();
+    document.getElementById('out').textContent =
+      lines.join('\n') + '\n\n' + (fail === 0 ? 'ALL ' + pass + ' PASS' : (fail + ' FAILED, ' + pass + ' passed'));
+    document.title = fail === 0 ? 'PASS ' + pass : 'FAIL ' + fail;
+  }
+  if (!/^https?:$/.test(location.protocol)) { lines.push('FAIL this harness needs http; run testing/sweep.py'); fail++; finish(); return; }
+  clean();
+  localStorage.setItem('flightpath.welcome', '1');
+  var C = window.FlightPath.codes;
+  var frame = document.getElementById('app');
+  function delay(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function waitFor(test, cb, tries) {
+    if (test()) return cb();
+    if ((tries || 0) > 120) return finish(new Error('the page never finished booting'));
+    setTimeout(function () { waitFor(test, cb, (tries || 0) + 1); }, 50);
+  }
+  frame.addEventListener('load', function () { frame.contentWindow.addEventListener('error', function (e) { errors.push(e.message); }); });
+  frame.src = '../index.html#FPX-1';
+
+  waitFor(function () { var w = frame.contentWindow; return w && w.FlightPath && w.FlightPath.model && w.FlightPath.model.base() && frame.contentDocument.querySelector('#layer-devices g.dev'); }, function () {
+    var w = frame.contentWindow, d = frame.contentDocument, FP = w.FlightPath, M = FP.model, U = FP.ui, $ = function (id) { return d.getElementById(id); };
+    function key(el, k) { var e = new w.KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }); el.dispatchEvent(e); return e; }
+    function shown(id) { return !$(id).classList.contains('hidden'); }
+    function act() { return d.activeElement; }
+    function nw() { return M.effective(); }
+    function ip(n) { return FP.engine.fmt(n); }
+    function cmds() { return Array.prototype.map.call($('vyos-cmds').querySelectorAll('.vy-line'), function (x) { return x.textContent; }); }
+    function sets() { return cmds().filter(function (t) { return /^set /.test(t); }); }
+    function bannerText() { return $('banner').classList.contains('hidden') ? '' : $('banner').textContent; }
+    function route(r) { return 'set protocols static route ' + ip(r.network) + '/' + r.prefix + ' next-hop ' + ip(r.via); }
+    function framed(list) { return ['configure'].concat(list, ['commit', 'save']).join('\n'); }
+    function byNet(a, b) { return (a.network - b.network) || (a.prefix - b.prefix); }
+    var tabs = ['routes', 'terminal', 'config', 'vyos'].map(function (k) { return $('rtab-' + k); });
+
+    Promise.resolve().then(function () {
+      lines.push('-- the tab');
+      ok('the router window has a fourth tab, VyOS, after Configuration', !!tabs[3] && tabs[3].textContent === 'VyOS' &&
+         tabs[3].getAttribute('role') === 'tab' && tabs[3].previousElementSibling === tabs[2]);
+      ok('it controls a tabpanel of its own', tabs[3].getAttribute('aria-controls') === 'rpane-vyos' &&
+         $('rpane-vyos').getAttribute('role') === 'tabpanel' && $('rpane-vyos').getAttribute('aria-labelledby') === 'rtab-vyos');
+      U.openRouter('R1', 'routes');
+      tabs[3].click();
+      ok('a click shows it, and only it', shown('rpane-vyos') && !shown('rpane-routes') && !shown('rpane-config') &&
+         tabs[3].getAttribute('aria-selected') === 'true' && tabs[3].tabIndex === 0 && tabs[0].tabIndex === -1);
+      tabs[0].click(); tabs[0].focus();
+      key(tabs[0], 'End');
+      ok('End on the tabs reaches it', act() === tabs[3] && shown('rpane-vyos'));
+      key(tabs[3], 'ArrowRight');
+      ok('and Right from it wraps to Routes', act() === tabs[0] && shown('rpane-routes'));
+      tabs[3].click();
+
+      lines.push('-- the commands (Exercise 1, the edge router)');
+      var name = nw().devById.R1.name;
+      ok('the note names the router and says what the commands are', $('vyos-note').textContent.indexOf('give ' + name + ' the routes it has now') >= 0 &&
+         /VyOS router/.test($('vyos-note').textContent), $('vyos-note').textContent);
+      ok('the edge router starts with its default route to the ISP, between configure and commit, then save',
+         cmds().join('\n') === framed(['set protocols static route 0.0.0.0/0 next-hop 132.235.205.126']), cmds().join(' | '));
+      ok('configure, commit and save are set apart from the set commands', $('vyos-cmds').querySelectorAll('.vy-mode').length === 3 &&
+         $('vyos-cmds').firstElementChild.classList.contains('vy-mode') && !$('vyos-cmds').children[1].classList.contains('vy-mode'));
+      ok('the block and Copy show', shown('vyos-cmds') && shown('vyos-actions'));
+
+      var sol = FP.gen.solution(M.base()).R1.slice();
+      sol.slice().reverse().forEach(function (r) { M.addRoute('R1', ip(r.network) + '/' + r.prefix, ip(r.via)); });
+      var want = M.routes('R1').slice().sort(byNet).map(route);
+      ok('routes added on the Routes tab show at once, in address order as VyOS lists them', sol.length >= 2 && cmds().join('\n') === framed(want),
+         cmds().join(' | ') + ' :: ' + want.join(' | '));
+      ok('each is set protocols static route <network>/<prefix> next-hop <address>', sets().every(function (t) {
+        return /^set protocols static route \d+\.\d+\.\d+\.\d+\/\d+ next-hop \d+\.\d+\.\d+\.\d+$/.test(t);
+      }), sets().join(' | '));
+      var cfg = FP.show.config(nw(), 'R1').map(function (l) { return l.text; });
+      ok('they are the same lines show configuration commands prints', sets().every(function (t) { return cfg.indexOf(t) >= 0; }) &&
+         cfg.filter(function (t) { return /^set protocols /.test(t); }).join('\n') === sets().join('\n'));
+      var ws = $('vyos-cmds').querySelectorAll('.vy-w');
+      ok('each word is kept whole, so a long command wraps only at its spaces', ws.length > 0 && Array.prototype.every.call(ws, function (x) {
+        return w.getComputedStyle(x).whiteSpace === 'nowrap' && x.textContent.indexOf(' ') < 0;
+      }));
+
+      var t = U.terms().R1, gone = sol[0];
+      t.run('configure');
+      t.run('delete protocols static route ' + ip(gone.network) + '/' + gone.prefix);
+      t.run('commit');
+      ok('a route deleted in the Terminal leaves as soon as it is committed', cmds().indexOf(route(gone)) < 0 && sets().length === want.length - 1);
+      t.run('set protocols static route ' + ip(gone.network) + '/' + gone.prefix + ' next-hop ' + ip(gone.via));
+      t.run('commit');
+      t.run('exit');
+      ok('and one set there comes back', cmds().join('\n') === framed(want));
+      M.removeRoute('R1', gone.network, gone.prefix, gone.via);
+      ok('a Delete on the Routes tab takes it out too', cmds().indexOf(route(gone)) < 0);
+      M.addRoute('R1', ip(gone.network) + '/' + gone.prefix, ip(gone.via));
+
+      lines.push('-- Copy Commands');
+    }).then(function () {
+      var got = null;
+      return new Promise(function (resolve) {
+        Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: function (s) { got = s; return w.Promise.resolve(); } } });
+        d.querySelector('[data-action="copy-vyos"]').click();
+        setTimeout(function () { resolve(got); }, 60);
+      });
+    }).then(function (got) {
+      ok('Copy Commands copies every line, as typed, one to a line', got === cmds().join('\n'), JSON.stringify(got));
+      ok('and the banner says what it copied, without printing it all', bannerText().indexOf('Copied ' + nw().devById.R1.name + '\'s VyOS commands.') === 0, bannerText());
+      Object.defineProperty(w.navigator, 'clipboard', { configurable: true, value: { writeText: function () { return w.Promise.reject(new Error('blocked')); } } });
+      d.execCommand = function () { return false; };
+      d.querySelector('[data-action="copy-vyos"]').click();
+      return delay(60);
+    }).then(function () {
+      var sel = w.getSelection().toString();
+      ok('where the browser will not copy, the commands are selected for Ctrl+C', sel.indexOf('configure') === 0 && sel.indexOf('save') > 0 && /Ctrl\+C/.test(bannerText()), sel + ' :: ' + bannerText());
+      delete d.execCommand;
+      w.getSelection().removeAllRanges();
+      U.closeRouter();
+
+      lines.push('-- the canvas menu');
+      var hit = d.querySelector('#layer-devices g.dev[data-id="R2"] .dev-hit'), rb = hit.getBoundingClientRect();
+      hit.dispatchEvent(new w.MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: rb.left + 5, clientY: rb.top + 5 }));
+      var items = Array.prototype.slice.call($('ctx-menu').querySelectorAll('button')), names = items.map(function (b) { return b.textContent; });
+      ok('a router\'s menu offers VyOS after Configuration', names.indexOf('VyOS') === names.indexOf('Configuration') + 1 && names.indexOf('VyOS') > 0, names.join(' | '));
+      items[names.indexOf('VyOS')].click();
+      ok('which opens its window on the VyOS tab', shown('router-win') && shown('rpane-vyos') && $('router-win-title').textContent === nw().devById.R2.name &&
+         act() === tabs[3]);
+      var r2 = M.routes('R2').slice().sort(byNet).map(route);
+      ok('with that router\'s own routes', r2.length >= 1 && cmds().join('\n') === framed(r2), cmds().join(' | '));
+      U.closeRouter();
+
+      lines.push('-- dual stack');
+      FP.app.go(C.encode({ level: 3, opts: 4, seed: 6262 }));
+      U.openRouter('R1', 'vyos');
+      var v4 = sets().filter(function (x) { return /static route /.test(x); }), v6 = sets().filter(function (x) { return /static route6 /.test(x); });
+      ok('the IPv6 routes follow the IPv4 ones, as static route6, ::/0 the edge router\'s default', v4.length >= 1 && v6.length >= 1 &&
+         sets().join('\n') === v4.concat(v6).join('\n') && /^set protocols static route6 ::\/0 next-hop [0-9a-f:]+$/.test(v6[0]), sets().join(' | '));
+      U.closeRouter();
+
+      lines.push('-- IPv6 only');
+      FP.app.go(C.encode({ level: 3, opts: 12, seed: 6262 }));
+      U.openRouter('R1', 'vyos');
+      ok('only static route6 lines', sets().length >= 1 && sets().every(function (x) { return /^set protocols static route6 /.test(x); }), sets().join(' | '));
+      U.closeRouter();
+
+      lines.push('-- OSPF');
+      FP.app.go(C.encode({ level: 3, opts: 2, seed: 6262 }));
+      U.openRouter('R2', 'vyos');
+      ok('an inner router with nothing yet says so, and shows no empty block or Copy', /has no static routes or OSPF settings yet/.test($('vyos-note').textContent) &&
+         !shown('vyos-cmds') && !shown('vyos-actions') && cmds().length === 0, $('vyos-note').textContent);
+      var f = nw().devById.R2.ifaces[0], net = ip(FP.net.align(f.ip, f.prefix)) + '/' + f.prefix;
+      M.ospfNet('R2', 0, net, true);
+      ok('putting a network in OSPF shows its command at once', cmds().join('\n') === framed(['set protocols ospf area 0 network ' + net]) &&
+         shown('vyos-cmds') && shown('vyos-actions') && /routes and OSPF settings/.test($('vyos-note').textContent), cmds().join(' | '));
+      U.closeRouter();
+      return phone();
+    }).then(function () { finish(); }).catch(function (e) { finish(e); });
+  });
+
+  // On a 320 pixel phone the four tabs share their row, and no command runs off the screen.
+  function phone() {
+    lines.push('-- a 320 pixel phone');
+    var f2 = document.createElement('iframe');
+    f2.style.width = '320px'; f2.style.height = '640px';
+    document.body.appendChild(f2);
+    f2.src = '../index.html#FPX-4';
+    return new Promise(function (resolve, reject) {
+      var tries = 0;
+      (function check() {
+        var w = f2.contentWindow, d = f2.contentDocument;
+        if (w && w.FlightPath && w.FlightPath.model && w.FlightPath.model.base() && d.querySelector('#layer-devices g.dev')) return resolve();
+        if (++tries > 120) return reject(new Error('the phone page never came up'));
+        setTimeout(check, 50);
+      })();
+    }).then(function () {
+      var w = f2.contentWindow, d = f2.contentDocument, $ = function (id) { return d.getElementById(id); };
+      w.FlightPath.ui.openRouter('R2', 'vyos');
+      var row = d.querySelector('#router-win .win-tabs'), box = $('vyos-cmds'), win = $('router-win').getBoundingClientRect();
+      ok('the four tabs fit their row', row.scrollWidth <= row.clientWidth + 1, row.scrollWidth + ' > ' + row.clientWidth);
+      ok('the commands wrap inside the window, none running off it', box.scrollWidth <= box.clientWidth + 1 && box.getBoundingClientRect().right <= win.right + 1 &&
+         d.querySelectorAll('#vyos-cmds .vy-line').length >= 3, box.scrollWidth + ' > ' + box.clientWidth);
+      document.body.removeChild(f2);
+    });
+  }
+})();
+</script>
+</body></html>

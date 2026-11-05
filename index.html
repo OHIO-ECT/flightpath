@@ -211,6 +211,7 @@
       <button type="button" role="tab" id="rtab-routes" aria-controls="rpane-routes" data-action="router-tab" data-tab="routes">Routes</button>
       <button type="button" role="tab" id="rtab-terminal" aria-controls="rpane-terminal" data-action="router-tab" data-tab="terminal" tabindex="-1">Terminal</button>
       <button type="button" role="tab" id="rtab-config" aria-controls="rpane-config" data-action="router-tab" data-tab="config" tabindex="-1">Configuration</button>
+      <button type="button" role="tab" id="rtab-vyos" aria-controls="rpane-vyos" data-action="router-tab" data-tab="vyos" tabindex="-1">VyOS</button>
     </div>
     <div class="win-body">
       <section class="win-pane" data-pane="routes" id="rpane-routes" role="tabpanel" aria-labelledby="rtab-routes">
@@ -269,6 +270,14 @@
           <div id="config-msg" class="form-msg" role="status"></div>
         </form>
         <div id="config-ospf" class="config-ospf hidden"></div>
+      </section>
+      <!-- R1: the commands that give this router the routes it has now, as typed on a VyOS router. -->
+      <section class="win-pane hidden" data-pane="vyos" id="rpane-vyos" role="tabpanel" aria-labelledby="rtab-vyos">
+        <p class="pane-note" id="vyos-note"></p>
+        <div id="vyos-cmds" class="vyos-cmds"></div>
+        <div class="config-actions" id="vyos-actions">
+          <button type="button" class="btn-secondary" data-action="copy-vyos">Copy Commands</button>
+        </div>
       </section>
     </div>
   </div>
@@ -382,6 +391,7 @@
         <ul>
           <li><strong>Double-click a router</strong> (double-tap on a touchscreen). The Routes tab adds a route: the destination network and the next hop, an address on a network this router is connected to.</li>
           <li>Or use its <strong>Terminal</strong> tab, as on the lab VMs: <code>configure</code>, <code>set protocols static route 172.16.3.0/24 next-hop 172.16.2.1</code>, <code>commit</code>, <code>save</code>.</li>
+          <li>Its <strong>VyOS</strong> tab lists the commands that give it the routes it has now, as you would type them on a VyOS router, with a button to copy them.</li>
         </ul>
         <h3>Test</h3>
         <ul>

@@ -32,6 +32,7 @@
       <li class="toc-sub"><a href="#summary-routes">One route for several networks</a></li>
       <li class="toc-sub"><a href="#rings">Rings and meshes</a></li>
       <li class="toc-sub"><a href="#config-tab">The Configuration tab</a></li>
+      <li class="toc-sub"><a href="#vyos-tab">The VyOS tab</a></li>
       <li><a href="#router-terminal">The router terminal (VyOS)</a></li>
       <li><a href="#pc-terminal">The PC terminal (Linux)</a></li>
       <li><a href="#packets">Watching the packets</a></li>
@@ -130,6 +131,15 @@
 
 <h3 id="config-tab">The Configuration tab</h3>
 <p>The Configuration tab shows each interface's address and prefix, the router's default gateway (its 0.0.0.0/0 route) and the DNS server it hands its PCs. In the basic levels these are all set correctly, and you should not need to change them. They are there so you can see what breaks when one is wrong: give an interface a different address, press <strong>Apply</strong>, and watch which routes and paths fail. <strong>Revert</strong> drops what you typed, and <strong>Start This Network Over</strong> in the menu puts everything back.</p>
+
+<h3 id="vyos-tab">The VyOS tab</h3>
+<p>The VyOS tab lists the commands that give the router the routes it has now, as you would type them on a VyOS router such as the lab's:</p>
+<pre><code>configure
+set protocols static route 0.0.0.0/0 next-hop 172.16.2.1
+set protocols static route 172.16.3.0/24 next-hop 172.16.2.2
+commit
+save</code></pre>
+<p>Each static route on the Routes tab is one <code>set protocols static route</code> line, the default route (0.0.0.0/0) included, in address order, as VyOS lists them. With IPv6 on, the IPv6 routes follow as <code>set protocols static route6</code> lines, and in an OSPF network the router's OSPF settings come first. The list changes as you add and delete routes, on the Routes tab or in the Terminal. <strong>Copy Commands</strong> copies them all, one to a line.</p>
 
 <h2 id="router-terminal">The router terminal (VyOS)</h2>
 <p>The <strong>Terminal</strong> tab is the router's console, and it answers the way the lab's VyOS routers do. Type <code>help</code> for the list. The commands that matter most:</p>
