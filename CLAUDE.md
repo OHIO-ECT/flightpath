@@ -47,8 +47,14 @@ ID), `## Deferred`, `## Done` (newest first), `## Suggested next pick`.
 
 **Why:** Izzy standard (`w:\tools\CLAUDE.md`, TODO.md section).
 
-**How to apply:** When the user asks to see the TODOs, show Deferred first,
-then Remaining, and leave out Done. Re-sort Remaining on every edit.
+**How to apply:** When the user asks to see the TODOs, use the user's global
+"show todos" format (`C:\Users\bowie\.claude\CLAUDE.md`, section 8.3): a short
+Completed summary with no table, then the numbered To do table, then the
+numbered Suggestions table, with deferred rows never offered. Re-sort
+Remaining on every edit.
+
+**Superseded rule (history, 2026-10-24):** show Deferred first, then
+Remaining, and leave out Done. Replaced 2026-12-17.
 
 ### The first-run colour scheme is Light
 
